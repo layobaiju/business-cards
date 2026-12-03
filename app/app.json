@@ -75,7 +75,8 @@
           "resizeMode": "contain",
           "backgroundColor": "#F6F6F8"
         }
-      ]
+      ],
+      "./plugins/withReleaseSigning"
     ],
     "scheme": "businesscards",
     "extra": {
