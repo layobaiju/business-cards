@@ -123,7 +123,7 @@ siteRouter.get('/privacy', (_req, res) => {
 <h2>Deleting your data</h2>
 <p>You can ask us to delete your account and all its data at any time; see <a href="/delete-account">Delete your account</a>.</p>
 <h2>Contact</h2>
-<p>Questions about privacy: <a href="mailto:admin@plantbill.in">admin@plantbill.in</a>.</p>
+<p>Questions about privacy: email <a href="mailto:plantparkgroup@gmail.com">plantparkgroup@gmail.com</a> or call <a href="tel:+917975402266">+91 79754 02266</a>.</p>
 </div>`,
     ),
   );
@@ -135,7 +135,7 @@ siteRouter.get('/delete-account', (_req, res) => {
       'Delete your account — Business Cards',
       `<div class="doc">
 <h1>Delete your account</h1>
-<p>To delete your Business Cards account and all its data (your card, your backed-up contacts, your public card link and your sign-in details), email <a href="mailto:admin@plantbill.in?subject=Delete%20my%20Business%20Cards%20account">admin@plantbill.in</a> from the email address of your account, with the subject “Delete my account”.</p>
+<p>To delete your Business Cards account and all its data (your card, your backed-up contacts, your public card link and your sign-in details), email <a href="mailto:plantparkgroup@gmail.com?subject=Delete%20my%20Business%20Cards%20account">plantparkgroup@gmail.com</a> from the email address of your account, with the subject “Delete my account”. You can also call <a href="tel:+917975402266">+91 79754 02266</a>.</p>
 <p>We delete the account within 30 days and confirm by email. Error reports linked to the account are deleted at the same time. Cards that other people received from you stay on their phones, because those copies belong to them.</p>
 </div>`,
     ),
