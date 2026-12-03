@@ -1,7 +1,7 @@
 # Business Cards API
 
-Standalone Node.js + Express + PostgreSQL service for the proximity business-card app.
-It runs as its **own systemd service, Linux user, private Node.js, database and port**, independent of other apps on the VPS.
+Standalone Node.js + Express service for the proximity business-card app.
+It runs as its **own systemd service, Linux user, private Node.js, data file and port**, independent of other apps on the VPS.
 
 The BLE card exchange itself happens **directly between phones** and works offline; this API is only used for:
 
@@ -25,9 +25,9 @@ them already exists and wasn't created by it:
 |---|---|---|
 | Linux system user | `bcards` | no login shell, no home; can read the code but not modify it |
 | Node.js | `backend/.runtime/node-v22…` | private copy — your system Node, npm and PM2 are not used or changed |
-| PostgreSQL database + login | `business_cards` / `bcards_api` | created inside your existing PostgreSQL; other databases, users and `pg_hba.conf` are untouched |
+| Data | `backend/data/business-cards.db` | one SQLite file, built into Node.js — **no database server is installed or used** |
 | systemd service | `business-cards-api` | listens on `127.0.0.1:4100` (localhost only; port configurable) |
-| Secrets | `backend/.env` | root-only (600), random DB password + JWT secret |
+| Secrets | `backend/.env` | root-only (600), random JWT secret |
 
 It also checks the port is free (nothing else listening) before installing.
 
@@ -38,7 +38,6 @@ cd /opt/business-cards/backend
 
 bash deploy/install.sh                     # port 4100
 API_PORT=4200 bash deploy/install.sh       # if 4100 is taken
-bash deploy/install.sh --install-postgres  # only if the server has no PostgreSQL yet (Debian/Ubuntu)
 
 curl http://127.0.0.1:4100/health          # → {"ok":true}
 ```
@@ -58,25 +57,22 @@ Point the subdomain's DNS A record at the VPS first. Then set `expo.extra.apiUrl
 |---|---|
 | Update | `cd /opt/business-cards && git pull && bash backend/deploy/install.sh` (migrations run on start) |
 | Status / logs | `systemctl status business-cards-api` · `journalctl -u business-cards-api -f` |
-| Backup database | `bash deploy/backup.sh` → `backend/backups/*.sql.gz` |
+| Backup data | `bash deploy/backup.sh` → `backend/backups/*.db.gz` (safe while running) |
 | Remove (keeps data) | `bash deploy/uninstall.sh` |
 | Remove including data | `bash deploy/uninstall.sh --delete-data` |
-
-If PostgreSQL refuses the app's password login, the installer undoes everything it created and prints
-the one `pg_hba.conf` line to add — it never edits that file itself.
 
 ## Development & tests
 
 ```bash
 npm install
-TEST_DATABASE_URL=postgres://user@127.0.0.1:5432/cards_test npm test   # WARNING: resets that database
-DATABASE_URL=... JWT_SECRET=... npm run dev
+npm test                                   # uses an in-memory database
+JWT_SECRET=$(openssl rand -hex 32) npm run dev   # data in ./data/business-cards.db
 ```
 
-The tests are integration tests against a real PostgreSQL database (auth, token rotation/reuse,
+The tests are integration tests against a real (in-memory) SQLite database (auth, token rotation/reuse,
 rate limiting, profile ownership, sharing prefs, contact de-duplication and per-user isolation).
 
 ## Dependencies
 
-express (HTTP), pg (PostgreSQL), zod (validation), jsonwebtoken (access tokens), @node-rs/argon2
+express (HTTP), node:sqlite (built-in storage), zod (validation), jsonwebtoken (access tokens), @node-rs/argon2
 (password hashing), helmet (security headers), express-rate-limit (rate limiting).

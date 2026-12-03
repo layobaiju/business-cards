@@ -11,7 +11,7 @@ app/       Expo (React Native, SDK 58) app — Android implemented, iOS next
   src/exchange/   Controller: discovery → connect → consent → save
   src/app/        Screens (Expo Router)
   modules/proximity-ble/   Native BLE transport (Kotlin; Swift to come)
-backend/   Standalone Node/Express/PostgreSQL API for your VPS (auth, profile, prefs, contact sync)
+backend/   Standalone Node/Express API (built-in SQLite, no DB server) for your VPS (auth, profile, prefs, contact sync)
 docs/      PROTOCOL.md · TESTING.md · LIMITATIONS.md
 ```
 

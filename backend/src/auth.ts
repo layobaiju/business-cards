@@ -1,9 +1,9 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
 import { hash, verify } from '@node-rs/argon2';
 import { config } from './config.js';
-import { pool, query } from './db.js';
+import { get, nowIso, run, tx } from './db.js';
 import { HttpError } from './errors.js';
 
 export interface AuthedRequest extends Request {
@@ -27,47 +27,41 @@ function signAccess(userId: string) {
 
 const sha256 = (s: string) => createHash('sha256').update(s).digest();
 
-export async function issueTokens(user: { id: string; email: string }) {
+export function issueTokens(user: { id: string; email: string }) {
   const refreshToken = randomBytes(32).toString('base64url');
-  await query(
-    `INSERT INTO refresh_tokens (user_id, token_hash, expires_at) VALUES ($1, $2, now() + ($3 || ' days')::interval)`,
-    [user.id, sha256(refreshToken), String(config.refreshTokenTtlDays)],
+  const expires = new Date(Date.now() + config.refreshTokenTtlDays * 86_400_000).toISOString();
+  run(
+    'INSERT INTO refresh_tokens (id, user_id, token_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?)',
+    randomUUID(), user.id, sha256(refreshToken), expires, nowIso(),
   );
   return { accessToken: signAccess(user.id), refreshToken, user: { id: user.id, email: user.email } };
 }
 
 /** Rotates a refresh token. Presenting an already-used token revokes every session of that user. */
-export async function rotateRefreshToken(refreshToken: string) {
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
-    const { rows } = await client.query(
+export function rotateRefreshToken(refreshToken: string) {
+  // Decide inside one write transaction; throw only after it has committed.
+  const outcome = tx(() => {
+    const row = get<{ id: string; user_id: string; expires_at: string; revoked_at: string | null; email: string }>(
       `SELECT rt.id, rt.user_id, rt.expires_at, rt.revoked_at, u.email
          FROM refresh_tokens rt JOIN users u ON u.id = rt.user_id
-        WHERE rt.token_hash = $1 FOR UPDATE`,
-      [sha256(refreshToken)],
+        WHERE rt.token_hash = ?`,
+      sha256(refreshToken),
     );
-    const row = rows[0];
-    if (!row) throw new HttpError(401, 'INVALID_TOKEN', 'Invalid refresh token');
+    if (!row) return { error: new HttpError(401, 'INVALID_TOKEN', 'Invalid refresh token') };
     if (row.revoked_at) {
-      await client.query('UPDATE refresh_tokens SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL', [row.user_id]);
-      await client.query('COMMIT');
-      throw new HttpError(401, 'TOKEN_REUSED', 'Refresh token reuse detected; please sign in again');
+      run('UPDATE refresh_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL', nowIso(), row.user_id);
+      return { error: new HttpError(401, 'TOKEN_REUSED', 'Refresh token reuse detected; please sign in again') };
     }
-    if (new Date(row.expires_at) < new Date()) throw new HttpError(401, 'TOKEN_EXPIRED', 'Refresh token expired');
-    await client.query('UPDATE refresh_tokens SET revoked_at = now() WHERE id = $1', [row.id]);
-    await client.query('COMMIT');
-    return issueTokens({ id: row.user_id, email: row.email });
-  } catch (e) {
-    await client.query('ROLLBACK').catch(() => undefined);
-    throw e;
-  } finally {
-    client.release();
-  }
+    if (new Date(row.expires_at) < new Date()) return { error: new HttpError(401, 'TOKEN_EXPIRED', 'Refresh token expired') };
+    run('UPDATE refresh_tokens SET revoked_at = ? WHERE id = ?', nowIso(), row.id);
+    return { tokens: issueTokens({ id: row.user_id, email: row.email }) };
+  });
+  if (outcome.error) throw outcome.error;
+  return outcome.tokens!;
 }
 
-export async function revokeRefreshToken(refreshToken: string) {
-  await query('UPDATE refresh_tokens SET revoked_at = now() WHERE token_hash = $1 AND revoked_at IS NULL', [sha256(refreshToken)]);
+export function revokeRefreshToken(refreshToken: string) {
+  run('UPDATE refresh_tokens SET revoked_at = ? WHERE token_hash = ? AND revoked_at IS NULL', nowIso(), sha256(refreshToken));
 }
 
 export function requireAuth(req: AuthedRequest, _res: Response, next: NextFunction) {

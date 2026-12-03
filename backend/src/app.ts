@@ -7,7 +7,7 @@ import { errorHandler, HttpError } from './errors.js';
 import { authRouter } from './routes/auth.js';
 import { meRouter } from './routes/me.js';
 import { contactsRouter } from './routes/contacts.js';
-import { pool } from './db.js';
+import { get } from './db.js';
 
 export function createApp() {
   const app = express();
@@ -17,8 +17,8 @@ export function createApp() {
   app.use(express.json({ limit: '64kb' }));
   app.use(rateLimit({ windowMs: 60_000, limit: 300, standardHeaders: 'draft-8', legacyHeaders: false }));
 
-  app.get('/health', async (_req, res) => {
-    await pool.query('SELECT 1');
+  app.get('/health', (_req, res) => {
+    get('SELECT 1');
     res.json({ ok: true });
   });
 

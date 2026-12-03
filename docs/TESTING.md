@@ -4,7 +4,7 @@
 
 ```bash
 cd app && npm test && npm run typecheck          # protocol, crypto, framing, card validation, de-dup
-cd backend && TEST_DATABASE_URL=postgres://… npm test   # API integration tests (resets that DB)
+cd backend && npm test   # API integration tests (in-memory database)
 ```
 
 The protocol tests run two real `ExchangeSession`s against each other through the real

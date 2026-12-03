@@ -2,9 +2,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { createApp } from '../src/app.js';
 import { migrate } from '../src/migrate.js';
-import { pool } from '../src/db.js';
+import { db } from '../src/db.js';
 
-// Integration tests against a real PostgreSQL (TEST_DATABASE_URL). The database is reset first.
+// Integration tests against a real (in-memory) SQLite database.
 const app = createApp();
 let ip = 0;
 // Each test client gets its own IP so the per-IP auth rate limit doesn't interfere.
@@ -28,11 +28,10 @@ async function register(email: string) {
 }
 
 beforeAll(async () => {
-  await pool.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
-  await migrate(() => undefined);
+  migrate(() => undefined);
 });
 afterAll(async () => {
-  await pool.end();
+  db.close();
 });
 
 describe('auth', () => {
