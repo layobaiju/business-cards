@@ -3,7 +3,11 @@ import { ActivityIndicator, View } from 'react-native';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useApp } from '../state/appStore';
-import { exchange } from '../exchange/controller';
+import { exchange, ExchangeErrorKind, useExchange } from '../exchange/controller';
+import { reportError, startTelemetry } from '../telemetry/telemetry';
+
+/** Exchange failures worth seeing in the admin panel (not ones caused by the user's choices or settings). */
+const REPORTED: ExchangeErrorKind[] = ['unsupported', 'connectFailed', 'timeout', 'interrupted', 'busy', 'protocol'];
 import { colors } from '../theme/theme';
 
 export default function RootLayout() {
@@ -11,7 +15,13 @@ export default function RootLayout() {
   const rssi = useApp((s) => s.settings.rssiThreshold);
 
   useEffect(() => {
-    void useApp.getState().init();
+    void useApp.getState().init().then(() => startTelemetry());
+    return useExchange.subscribe((st, prev) => {
+      if (st.phase === 'error' && prev.phase !== 'error' && st.error && REPORTED.includes(st.error.kind)) {
+        // Only the failure kind, the phase it failed in and a technical detail — never card contents.
+        reportError(new Error(`Exchange failed: ${st.error.kind}`), { kind: st.error.kind, phase: prev.phase, detail: st.error.detail?.slice(0, 300) ?? null }, 'warning');
+      }
+    });
   }, []);
 
   useEffect(() => {
@@ -40,6 +50,7 @@ export default function RootLayout() {
         <Stack.Screen name="profile" options={{ title: 'My card' }} />
         <Stack.Screen name="connect" options={{ headerShown: false, presentation: 'fullScreenModal', gestureEnabled: false }} />
         <Stack.Screen name="contact/[cardId]" options={{ title: '' }} />
+        <Stack.Screen name="subscribe" options={{ title: '' , presentation: 'modal' }} />
       </Stack>
     </>
   );

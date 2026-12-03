@@ -2,11 +2,18 @@ import { create } from 'zustand';
 import { Card, DEFAULT_SHARING, Profile, SavedContact, SharingPrefs } from '../model/card';
 import * as storage from '../storage/storage';
 import { AppSettings, DEFAULT_SETTINGS } from '../storage/storage';
-import { api, loadSession } from '../api/client';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { api, Entitlement, loadSession } from '../api/client';
+import { registerInstall } from '../telemetry/telemetry';
+import { signOutGoogle } from '../auth/google';
+
+const ENTITLEMENT_KEY = 'bcx.entitlement.v1';
 
 interface AppState {
   ready: boolean;
-  user: { id: string; email: string } | null;
+  user: { id: string; email: string; name?: string | null } | null;
+  /** Last known access status from the server (cached so it also works offline). */
+  entitlement?: Entitlement;
   profile?: Profile;
   sharing: SharingPrefs;
   contacts: SavedContact[];
@@ -14,6 +21,7 @@ interface AppState {
   syncError?: string;
 
   init(): Promise<void>;
+  refreshEntitlement(): Promise<void>;
   signedIn(): Promise<void>;
   signOut(): Promise<void>;
   saveProfile(p: Profile): Promise<void>;
@@ -40,11 +48,31 @@ export const useApp = create<AppState>((set, get) => ({
       storage.loadContacts(),
       storage.loadSettings(),
     ]);
-    set({ ready: true, user: session?.user ?? null, profile, sharing, contacts, settings });
+    let entitlement: Entitlement | undefined;
+    try {
+      entitlement = JSON.parse((await AsyncStorage.getItem(ENTITLEMENT_KEY)) ?? 'null') ?? undefined;
+    } catch {
+      entitlement = undefined;
+    }
+    set({ ready: true, user: session?.user ?? null, profile, sharing, contacts, settings, entitlement });
+    if (session) void get().refreshEntitlement();
+  },
+
+  async refreshEntitlement() {
+    if (!api.isSignedIn) return;
+    try {
+      const { entitlement } = await api.getEntitlement();
+      await AsyncStorage.setItem(ENTITLEMENT_KEY, JSON.stringify(entitlement));
+      set({ entitlement });
+    } catch {
+      // offline: keep the cached value
+    }
   },
 
   async signedIn() {
     set({ user: api.user });
+    void get().refreshEntitlement();
+    void registerInstall(); // links this phone to the account in the admin panel
     // Restore the server copy of the profile on a new device; never overwrite a local profile.
     try {
       if (!get().profile) {
@@ -63,7 +91,9 @@ export const useApp = create<AppState>((set, get) => ({
 
   async signOut() {
     await api.logout();
-    set({ user: null });
+    await signOutGoogle();
+    await AsyncStorage.removeItem(ENTITLEMENT_KEY);
+    set({ user: null, entitlement: undefined });
   },
 
   async saveProfile(p) {

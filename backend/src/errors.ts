@@ -1,5 +1,6 @@
 import type { NextFunction, Request, Response } from 'express';
 import { ZodError } from 'zod';
+import { safeRecord } from './monitoring.js';
 
 export class HttpError extends Error {
   constructor(public status: number, public code: string, message: string) {
@@ -7,7 +8,7 @@ export class HttpError extends Error {
   }
 }
 
-export function errorHandler(err: unknown, _req: Request, res: Response, _next: NextFunction) {
+export function errorHandler(err: unknown, req: Request, res: Response, _next: NextFunction) {
   if (err instanceof HttpError) {
     return res.status(err.status).json({ error: { code: err.code, message: err.message } });
   }
@@ -23,5 +24,15 @@ export function errorHandler(err: unknown, _req: Request, res: Response, _next: 
     return res.status(400).json({ error: { code: 'BAD_JSON', message: 'Malformed JSON' } });
   }
   console.error(err);
+  // Server bugs show up in the admin panel next to app bugs.
+  const e = err instanceof Error ? err : new Error(String(err));
+  safeRecord({
+    source: 'api',
+    level: 'error',
+    message: e.message || e.name,
+    stack: e.stack,
+    context: { method: req.method, path: req.path },
+    userId: (req as any).userId,
+  });
   return res.status(500).json({ error: { code: 'INTERNAL', message: 'Internal server error' } });
 }

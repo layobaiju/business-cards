@@ -11,10 +11,53 @@ The BLE card exchange itself happens **directly between phones** and works offli
 | `GET/PUT /api/v1/me/profile` | The user's own card (validated server-side; `cardId` is immutable and unique). |
 | `GET/PUT /api/v1/me/sharing` | Default sharing preferences. |
 | `GET /api/v1/contacts` · `PUT/DELETE /api/v1/contacts/:cardId` | Optional backup/sync of received cards — only used when the user turns on **Back up received cards**. Idempotent upsert per `(owner, cardId)`; no duplicates. |
+| `POST /api/v1/auth/google` | Google sign-in: verifies the Google ID token (issuer, audience = `GOOGLE_CLIENT_IDS`, verified email). Creates the account on first use; links to an existing email account with the same address. |
+| `GET /api/v1/me/entitlement` | Access status: `free` (billing off), `trial`, `subscribed` or `expired`. |
+| `GET/PUT /api/v1/me/public-card` | Turn the user's public web link on/off, choose fields, or issue a new link. |
+| `POST /api/v1/installs` · `POST /api/v1/errors` | App installs and bug reports for the admin panel (no card contents). |
+| `GET /c/:slug` · `/c/:slug.vcf` | Public card page and "Save contact" vCard for people without the app (`noindex`, unguessable link). |
+| `/admin` | Admin website (browser only, see below). |
 | `GET /health` | Liveness + DB check. |
 
 Every `/me` and `/contacts` route requires a bearer token; users can only read/write their own rows.
 Rate limits: 10/min/IP on auth routes, 300/min/IP overall. JSON bodies are capped at 64 KB.
+
+## Admin panel — https://cards.dofida.in/admin
+
+A website only (not part of the mobile app). Pages: **Overview** (users, installs, open bugs, sign-ups per day),
+**Users** (who signed up, Google or email, devices, free-period end; set a custom free date or disable an account),
+**Installs** (every phone that opened the app, signed in or not), **Bugs** (app crashes, failed exchanges and server
+errors grouped by cause, with device/version/user, notes and resolve/ignore; resolved bugs reopen if they recur) and
+**Free period & billing**.
+
+Admin logins are separate from app accounts and are created on the server only — the password is typed
+into the terminal and stored as an Argon2id hash, never in the code or in git:
+
+```bash
+cd /opt/business-cards/backend
+bash deploy/admin.sh create admin@example.com      # asks for the password twice (hidden)
+bash deploy/admin.sh set-password admin@example.com
+bash deploy/admin.sh list
+```
+
+Security: HttpOnly + Secure + SameSite=Strict session cookie (12 h), sessions stored hashed, 10 login attempts
+per 15 min per IP, cross-site writes blocked (custom header + Origin check), `noindex`, app tokens never grant admin access.
+
+## Free now, subscription later
+
+Billing is **off**: everyone uses the app free. Each user still has a free period (`free_days`, default 365, counted
+from sign-up; per-user override in the admin panel). When paid plans launch: add Google Play Billing to the app
+(digital subscriptions in a Play Store app must use it), record purchases in the `subscriptions` table after
+verifying them with the Google Play Developer API, then switch **Billing** on in the admin panel. Users past their
+free period without an active subscription then see the plans screen instead of Connect; their saved cards stay.
+
+## Google sign-in setup
+
+1. Google Cloud Console → APIs & Services → Credentials → create an OAuth client of type **Web application**
+   (its ID goes into `GOOGLE_CLIENT_IDS` on the server and `extra.googleWebClientId` in `app/app.json`).
+2. Create an OAuth client of type **Android** with package `com.businesscards.app` and the SHA-1 of the app's signing
+   key (`eas credentials` shows it). Add a second Android client for the Play Store's app-signing key later.
+3. On the server: `bash deploy/set-env.sh GOOGLE_CLIENT_IDS <web-client-id>`.
 
 ## Deploy on the VPS — separate from your other apps (no Docker)
 
@@ -56,6 +99,7 @@ Point the subdomain's DNS A record at the VPS first. Then set `expo.extra.apiUrl
 | Task | Command |
 |---|---|
 | Update | `cd /opt/business-cards && git pull && bash backend/deploy/install.sh` (migrations run on start) |
+| Change a setting | `bash deploy/set-env.sh GOOGLE_CLIENT_IDS <id>` (also `APP_DOWNLOAD_URL`, `PUBLIC_BASE_URL`) |
 | Status / logs | `systemctl status business-cards-api` · `journalctl -u business-cards-api -f` |
 | Backup data | `bash deploy/backup.sh` → `backend/backups/*.db.gz` (safe while running) |
 | Remove (keeps data) | `bash deploy/uninstall.sh` |

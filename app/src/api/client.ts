@@ -8,7 +8,29 @@ const TOKEN_KEY = 'bcx.auth.v1';
 export interface AuthTokens {
   accessToken: string;
   refreshToken: string;
-  user: { id: string; email: string };
+  user: { id: string; email: string; name?: string | null };
+}
+
+export interface Entitlement {
+  status: 'free' | 'trial' | 'subscribed' | 'expired';
+  hasAccess: boolean;
+  billingEnabled: boolean;
+  freeUntil: string;
+  subscriptionUntil: string | null;
+}
+
+export interface PublicCardState {
+  enabled: boolean;
+  url: string | null;
+  fields: SharingPrefs | null;
+}
+
+export interface DeviceInfo {
+  installId: string;
+  platform: 'android' | 'ios';
+  appVersion?: string;
+  osVersion?: string;
+  deviceModel?: string;
 }
 
 export class ApiError extends Error {
@@ -106,6 +128,13 @@ export const api = {
     await setSession(t);
     return t.user;
   },
+  async googleLogin(idToken: string) {
+    const t = await parse<AuthTokens>(
+      await rawFetch('/api/v1/auth/google', { method: 'POST', body: JSON.stringify({ idToken }) }),
+    );
+    await setSession(t);
+    return t.user;
+  },
   async logout() {
     const t = tokens;
     await setSession(null);
@@ -114,6 +143,20 @@ export const api = {
         () => undefined,
       );
     }
+  },
+  getEntitlement: () => authed<{ entitlement: Entitlement }>('/api/v1/me/entitlement'),
+  getPublicCard: () => authed<{ publicCard: PublicCardState }>('/api/v1/me/public-card'),
+  putPublicCard: (enabled: boolean, fields: SharingPrefs, newLink = false) =>
+    authed<{ publicCard: PublicCardState }>('/api/v1/me/public-card', {
+      method: 'PUT',
+      body: JSON.stringify({ enabled, fields, newLink }),
+    }),
+  /** Telemetry: sent with the user's token when signed in so the admin panel can link the device to them. */
+  async registerInstall(d: DeviceInfo) {
+    await parse(await rawFetch('/api/v1/installs', { method: 'POST', body: JSON.stringify(d), auth: true }));
+  },
+  async sendErrors(body: DeviceInfo & { reports: unknown[] }) {
+    await parse(await rawFetch('/api/v1/errors', { method: 'POST', body: JSON.stringify(body), auth: true }));
   },
   getProfile: () => authed<{ profile: Profile | null }>('/api/v1/me/profile'),
   putProfile: (profile: Profile) =>

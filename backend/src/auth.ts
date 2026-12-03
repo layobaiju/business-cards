@@ -27,22 +27,23 @@ function signAccess(userId: string) {
 
 const sha256 = (s: string) => createHash('sha256').update(s).digest();
 
-export function issueTokens(user: { id: string; email: string }) {
+export function issueTokens(user: { id: string; email: string; name?: string | null }) {
   const refreshToken = randomBytes(32).toString('base64url');
   const expires = new Date(Date.now() + config.refreshTokenTtlDays * 86_400_000).toISOString();
   run(
     'INSERT INTO refresh_tokens (id, user_id, token_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?)',
     randomUUID(), user.id, sha256(refreshToken), expires, nowIso(),
   );
-  return { accessToken: signAccess(user.id), refreshToken, user: { id: user.id, email: user.email } };
+  run('UPDATE users SET last_seen_at = ? WHERE id = ?', nowIso(), user.id);
+  return { accessToken: signAccess(user.id), refreshToken, user: { id: user.id, email: user.email, name: user.name ?? null } };
 }
 
 /** Rotates a refresh token. Presenting an already-used token revokes every session of that user. */
 export function rotateRefreshToken(refreshToken: string) {
   // Decide inside one write transaction; throw only after it has committed.
   const outcome = tx(() => {
-    const row = get<{ id: string; user_id: string; expires_at: string; revoked_at: string | null; email: string }>(
-      `SELECT rt.id, rt.user_id, rt.expires_at, rt.revoked_at, u.email
+    const row = get<{ id: string; user_id: string; expires_at: string; revoked_at: string | null; email: string; name: string | null }>(
+      `SELECT rt.id, rt.user_id, rt.expires_at, rt.revoked_at, u.email, u.name
          FROM refresh_tokens rt JOIN users u ON u.id = rt.user_id
         WHERE rt.token_hash = ?`,
       sha256(refreshToken),
@@ -54,7 +55,10 @@ export function rotateRefreshToken(refreshToken: string) {
     }
     if (new Date(row.expires_at) < new Date()) return { error: new HttpError(401, 'TOKEN_EXPIRED', 'Refresh token expired') };
     run('UPDATE refresh_tokens SET revoked_at = ? WHERE id = ?', nowIso(), row.id);
-    return { tokens: issueTokens({ id: row.user_id, email: row.email }) };
+    if (get('SELECT 1 FROM users WHERE id = ? AND disabled_at IS NOT NULL', row.user_id)) {
+      return { error: new HttpError(403, 'ACCOUNT_DISABLED', 'This account has been disabled') };
+    }
+    return { tokens: issueTokens({ id: row.user_id, email: row.email, name: row.name }) };
   });
   if (outcome.error) throw outcome.error;
   return outcome.tokens!;
@@ -64,16 +68,36 @@ export function revokeRefreshToken(refreshToken: string) {
   run('UPDATE refresh_tokens SET revoked_at = ? WHERE token_hash = ? AND revoked_at IS NULL', nowIso(), sha256(refreshToken));
 }
 
-export function requireAuth(req: AuthedRequest, _res: Response, next: NextFunction) {
-  const header = req.headers.authorization ?? '';
-  const m = /^Bearer (.+)$/.exec(header);
-  if (!m) return next(new HttpError(401, 'UNAUTHENTICATED', 'Missing bearer token'));
+/** Returns the user id from a valid access token, or undefined. */
+export function userIdFromHeader(header: string | undefined): string | undefined {
+  const m = /^Bearer (.+)$/.exec(header ?? '');
+  if (!m) return undefined;
   try {
     const payload = jwt.verify(m[1], config.jwtSecret, { algorithms: ['HS256'] }) as jwt.JwtPayload;
-    if (payload.typ !== 'access' || typeof payload.sub !== 'string') throw new Error('bad token');
-    req.userId = payload.sub;
-    next();
+    if (payload.typ !== 'access' || typeof payload.sub !== 'string') return undefined;
+    return payload.sub;
   } catch {
-    next(new HttpError(401, 'UNAUTHENTICATED', 'Invalid or expired access token'));
+    return undefined;
   }
+}
+
+const LAST_SEEN_EVERY_MS = 5 * 60_000;
+
+export function requireAuth(req: AuthedRequest, _res: Response, next: NextFunction) {
+  if (!/^Bearer /.test(req.headers.authorization ?? '')) return next(new HttpError(401, 'UNAUTHENTICATED', 'Missing bearer token'));
+  const userId = userIdFromHeader(req.headers.authorization);
+  if (!userId) return next(new HttpError(401, 'UNAUTHENTICATED', 'Invalid or expired access token'));
+  const u = get<{ disabled_at: string | null; last_seen_at: string | null }>('SELECT disabled_at, last_seen_at FROM users WHERE id = ?', userId);
+  if (!u) return next(new HttpError(401, 'UNAUTHENTICATED', 'Account not found'));
+  if (u.disabled_at) return next(new HttpError(403, 'ACCOUNT_DISABLED', 'This account has been disabled'));
+  if (!u.last_seen_at || Date.now() - Date.parse(u.last_seen_at) > LAST_SEEN_EVERY_MS) {
+    run('UPDATE users SET last_seen_at = ? WHERE id = ?', nowIso(), userId);
+  }
+  req.userId = userId;
+  next();
+}
+
+export function assertNotDisabled(userId: string) {
+  const u = get<{ disabled_at: string | null }>('SELECT disabled_at FROM users WHERE id = ?', userId);
+  if (u?.disabled_at) throw new HttpError(403, 'ACCOUNT_DISABLED', 'This account has been disabled');
 }

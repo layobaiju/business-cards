@@ -104,6 +104,9 @@ ACCESS_TOKEN_TTL_SEC=900
 REFRESH_TOKEN_TTL_DAYS=30
 TRUST_PROXY=1
 NODE_NO_WARNINGS=1
+PUBLIC_BASE_URL=https://cards.dofida.in
+GOOGLE_CLIENT_IDS=
+APP_DOWNLOAD_URL=
 ENV
   )
 fi
@@ -166,6 +169,7 @@ for _ in $(seq 1 30); do
 
 Done. Only the bcards user, the $SERVICE service and the data folder $DATA_DIR were created.
 Logs:    journalctl -u $SERVICE -f
+Admin:   bash deploy/admin.sh create you@example.com   (then open https://<your domain>/admin)
 Next (optional) public HTTPS on its own subdomain:
          bash deploy/add-nginx-site.sh cards-api.YOURDOMAIN.com
 MSG

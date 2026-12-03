@@ -9,10 +9,11 @@ import { colors, radius, space } from '../theme/theme';
 
 /** Home: "our visiting cards" with the list / compact view toggle (sketch, images 2–4). */
 export default function Home() {
-  const { user, profile, contacts, settings } = useApp();
+  const { user, profile, contacts, settings, entitlement } = useApp();
 
   useEffect(() => {
     void useApp.getState().syncContacts();
+    void useApp.getState().refreshEntitlement();
   }, []);
 
   if (!user) return <Redirect href="/sign-in" />;
@@ -71,7 +72,12 @@ export default function Home() {
       )}
 
       <View style={{ position: 'absolute', left: space(5), right: space(5), bottom: space(8) }}>
-        <Button testID="connect" title="Connect" onPress={() => router.push('/connect')} />
+        <Button
+          testID="connect"
+          title="Connect"
+          // While billing is off everyone has access; afterwards an expired free period shows the plans screen.
+          onPress={() => router.push(entitlement && !entitlement.hasAccess ? '/subscribe' : '/connect')}
+        />
       </View>
     </SafeAreaView>
   );

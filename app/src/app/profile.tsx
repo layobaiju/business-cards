@@ -1,5 +1,7 @@
-import { useState } from 'react';
-import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, Switch, Text, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, Share, Switch, Text, View } from 'react-native';
+import { api, PublicCardState } from '../api/client';
+import { SharingPrefs } from '../model/card';
 import { router } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
 import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
@@ -75,7 +77,33 @@ export default function ProfileScreen() {
     }
   };
 
-  const toggleShare = (f: ShareableField) => void app.saveSharing({ ...app.sharing, [f]: !app.sharing[f] });
+  // Public web link: people without the app can open it, see the fields chosen below, and save the contact.
+  const [publicCard, setPublicCard] = useState<PublicCardState>();
+  const [publicBusy, setPublicBusy] = useState(false);
+  const [publicError, setPublicError] = useState<string>();
+  useEffect(() => {
+    if (p) api.getPublicCard().then((r) => setPublicCard(r.publicCard)).catch(() => undefined);
+  }, [p?.cardId]);
+
+  const updatePublic = async (enabled: boolean, fields: SharingPrefs, newLink = false) => {
+    if (!p) return;
+    setPublicBusy(true);
+    setPublicError(undefined);
+    try {
+      await api.putProfile(p); // the server needs the latest card before it can publish it
+      setPublicCard((await api.putPublicCard(enabled, fields, newLink)).publicCard);
+    } catch (e) {
+      setPublicError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setPublicBusy(false);
+    }
+  };
+
+  const toggleShare = (f: ShareableField) => {
+    const next = { ...app.sharing, [f]: !app.sharing[f] };
+    void app.saveSharing(next);
+    if (publicCard?.enabled) void updatePublic(true, next);
+  };
 
   return (
     <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -120,6 +148,43 @@ export default function ProfileScreen() {
           ))}
         </View>
 
+        {p ? (
+          <>
+            <Text style={[styles.h2, { marginTop: space(8) }]}>Web link to my card</Text>
+            <Text style={[styles.muted, { marginBottom: space(3) }]}>
+              For people who don't have the app: they open the link in any browser and can save you to their contacts. It shows
+              your name and the fields switched on above.
+            </Text>
+            <View style={styles.card}>
+              <View style={[styles.row, { justifyContent: 'space-between' }]}>
+                <Text style={styles.body}>{publicCard?.enabled ? 'Link is on' : 'Link is off'}</Text>
+                <Switch
+                  value={!!publicCard?.enabled}
+                  disabled={publicBusy}
+                  onValueChange={(v) => void updatePublic(v, app.sharing)}
+                />
+              </View>
+              {publicCard?.enabled && publicCard.url ? (
+                <>
+                  <Text selectable style={[styles.body, { color: colors.accent, marginTop: space(3) }]}>{publicCard.url}</Text>
+                  <Button title="Share link" style={{ marginTop: space(3) }} onPress={() => void Share.share({ message: publicCard.url! })} />
+                  <Button
+                    variant="ghost"
+                    title="Make a new link (old one stops working)"
+                    onPress={() =>
+                      Alert.alert('Make a new link?', 'Anyone with the old link will no longer see your card.', [
+                        { text: 'Cancel', style: 'cancel' },
+                        { text: 'New link', style: 'destructive', onPress: () => void updatePublic(true, app.sharing, true) },
+                      ])
+                    }
+                  />
+                </>
+              ) : null}
+              {publicError ? <Text style={styles.error}>{publicError}</Text> : null}
+            </View>
+          </>
+        ) : null}
+
         <Text style={[styles.h2, { marginTop: space(8) }]}>Proximity</Text>
         <Text style={[styles.muted, { marginBottom: space(3) }]}>
           Phones connect automatically when the Bluetooth signal is stronger than this threshold. Signal strength is
@@ -152,7 +217,18 @@ export default function ProfileScreen() {
             />
           </View>
           {app.syncError ? <Text style={styles.error}>Sync: {app.syncError}</Text> : null}
-          <Text style={[styles.muted, { marginTop: space(4) }]}>Signed in as {app.user?.email}</Text>
+          {app.entitlement ? (
+            <Text style={[styles.muted, { marginTop: space(4) }]}>
+              {app.entitlement.status === 'free'
+                ? 'Free plan'
+                : app.entitlement.status === 'trial'
+                  ? `Free until ${new Date(app.entitlement.freeUntil).toLocaleDateString()}`
+                  : app.entitlement.status === 'subscribed'
+                    ? `Subscribed until ${new Date(app.entitlement.subscriptionUntil!).toLocaleDateString()}`
+                    : 'Free period ended'}
+            </Text>
+          ) : null}
+          <Text style={[styles.muted, { marginTop: space(2) }]}>Signed in as {app.user?.email}</Text>
           <Button
             variant="ghost"
             title="Sign out"

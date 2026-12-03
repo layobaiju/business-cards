@@ -8,6 +8,13 @@ import { authRouter } from './routes/auth.js';
 import { meRouter } from './routes/me.js';
 import { contactsRouter } from './routes/contacts.js';
 import { get } from './db.js';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { telemetryRouter } from './routes/telemetry.js';
+import { publicRouter } from './routes/public.js';
+import { adminApi } from './routes/admin.js';
+
+const ADMIN_UI_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'admin-ui');
 
 export function createApp() {
   const app = express();
@@ -23,8 +30,21 @@ export function createApp() {
   });
 
   app.use('/api/v1/auth', authRouter);
+  app.use('/api/v1', telemetryRouter);
   app.use('/api/v1/me', requireAuth, meRouter);
   app.use('/api/v1/contacts', requireAuth, contactsRouter);
+
+  // Public card pages for people without the app.
+  app.use(publicRouter);
+
+  // Admin website (browser only; not part of the mobile app).
+  app.use('/admin/api', adminApi);
+  app.use('/admin', (_req, res, next) => {
+    res.set('X-Robots-Tag', 'noindex, nofollow');
+    res.set('Cache-Control', 'no-store');
+    next();
+  }, express.static(ADMIN_UI_DIR, { index: 'index.html' }));
+  app.get('/', (_req, res) => res.json({ service: 'business-cards-api', ok: true }));
 
   app.use((_req, _res, next) => next(new HttpError(404, 'NOT_FOUND', 'Not found')));
   app.use(errorHandler);

@@ -49,11 +49,14 @@
         {
           "contactsPermission": "Lets you add a card you received to your phone's contacts."
         }
-      ]
+      ],
+      "@react-native-google-signin/google-signin"
     ],
     "scheme": "businesscards",
     "extra": {
-      "apiUrl": "https://cards.dofida.in"
+      "apiUrl": "https://cards.dofida.in",
+      "googleWebClientId": "",
+      "publicSiteUrl": "https://cards.dofida.in"
     }
   }
 }

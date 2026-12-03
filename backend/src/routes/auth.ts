@@ -1,7 +1,8 @@
 import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
-import { getDummyHash, hashPassword, issueTokens, revokeRefreshToken, rotateRefreshToken, verifyPassword } from '../auth.js';
+import { assertNotDisabled, getDummyHash, hashPassword, issueTokens, revokeRefreshToken, rotateRefreshToken, verifyPassword } from '../auth.js';
+import { verifyGoogleIdToken } from '../google.js';
 import { randomUUID } from 'node:crypto';
 import { get, nowIso, run } from '../db.js';
 import { HttpError } from '../errors.js';
@@ -30,13 +31,46 @@ authRouter.post('/register', authLimiter, async (req, res) => {
 
 authRouter.post('/login', authLimiter, async (req, res) => {
   const { email, password } = credentials.parse(req.body);
-  const user = get<{ id: string; email: string; password_hash: string }>(
-    'SELECT id, email, password_hash FROM users WHERE lower(email) = ?',
+  const user = get<{ id: string; email: string; name: string | null; password_hash: string }>(
+    'SELECT id, email, name, password_hash FROM users WHERE lower(email) = ?',
     email,
   );
   const ok = await verifyPassword(user?.password_hash ?? (await getDummyHash()), password);
   if (!user || !ok) throw new HttpError(401, 'INVALID_CREDENTIALS', 'Incorrect email or password');
+  assertNotDisabled(user.id);
   res.json(issueTokens(user));
+});
+
+/**
+ * Google sign-in: the app sends the ID token from Google Sign-In. Creates the account on first
+ * use; an existing email/password account with the same (Google-verified) email is linked.
+ */
+authRouter.post('/google', authLimiter, async (req, res) => {
+  const { idToken } = z.object({ idToken: z.string().min(20).max(4096) }).parse(req.body);
+  const g = await verifyGoogleIdToken(idToken);
+  type Row = { id: string; email: string; name: string | null };
+  let user = get<Row>('SELECT id, email, name FROM users WHERE google_sub = ?', g.sub);
+  let status = 200;
+  if (!user) {
+    const byEmail = get<Row>('SELECT id, email, name FROM users WHERE lower(email) = ?', g.email);
+    if (byEmail) {
+      run('UPDATE users SET google_sub = ?, name = coalesce(name, ?), picture = ? WHERE id = ?', g.sub, g.name ?? null, g.picture ?? null, byEmail.id);
+      user = { ...byEmail, name: byEmail.name ?? g.name ?? null };
+    } else {
+      const id = randomUUID();
+      run(
+        `INSERT INTO users (id, email, password_hash, created_at, name, google_sub, picture, auth_provider)
+         VALUES (?, ?, '', ?, ?, ?, ?, 'google')`,
+        id, g.email, nowIso(), g.name ?? null, g.sub, g.picture ?? null,
+      );
+      user = { id, email: g.email, name: g.name ?? null };
+      status = 201;
+    }
+  } else {
+    run('UPDATE users SET name = coalesce(?, name), picture = coalesce(?, picture) WHERE id = ?', g.name ?? null, g.picture ?? null, user.id);
+  }
+  assertNotDisabled(user.id);
+  res.status(status).json(issueTokens(user));
 });
 
 const refreshBody = z.object({ refreshToken: z.string().min(20).max(200) });
