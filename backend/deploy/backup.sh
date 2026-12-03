@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Dumps the business-cards database to backups/<timestamp>.sql.gz
+# Dumps the business_cards database to backend/backups/<timestamp>.sql.gz (run as root)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p backups && chmod 700 backups
 f="backups/business_cards_$(date +%Y%m%d_%H%M%S).sql.gz"
-docker exec bcards-db pg_dump -U cards_api business_cards | gzip > "$f"
+runuser -u postgres -- pg_dump business_cards | gzip > "$f"
 echo "Wrote $f"
