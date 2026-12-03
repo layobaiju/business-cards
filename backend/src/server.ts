@@ -4,8 +4,8 @@ import { migrate } from './migrate.js';
 import { pool } from './db.js';
 
 await migrate();
-const server = createApp().listen(config.port, '127.0.0.1', () => {
-  console.log(`business-cards-api listening on 127.0.0.1:${config.port}`);
+const server = createApp().listen(config.port, config.host, () => {
+  console.log(`business-cards-api listening on ${config.host}:${config.port}`);
 });
 
 const shutdown = () => {

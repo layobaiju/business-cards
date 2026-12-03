@@ -1,0 +1,58 @@
+# Business Cards API — fully isolated stack.
+# Everything here is namespaced "bcards"/"business-cards" so it cannot collide with other apps:
+#  - its own PostgreSQL container + volume (does NOT use any Postgres already on the server)
+#  - its own private network; the database is not reachable from outside the stack
+#  - the API is published only on 127.0.0.1:${API_PORT} (put nginx/your proxy in front for HTTPS)
+name: business-cards
+
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: bcards-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: business_cards
+      POSTGRES_USER: cards_api
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - bcards_pgdata:/var/lib/postgresql/data
+    networks: [bcards_internal]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cards_api -d business_cards"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    # no "ports:" — the database is never exposed on the host
+
+  api:
+    build: .
+    image: bcards-api:latest
+    container_name: bcards-api
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://cards_api:${POSTGRES_PASSWORD}@db:5432/business_cards
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+      ACCESS_TOKEN_TTL_SEC: ${ACCESS_TOKEN_TTL_SEC:-900}
+      REFRESH_TOKEN_TTL_DAYS: ${REFRESH_TOKEN_TTL_DAYS:-30}
+      TRUST_PROXY: ${TRUST_PROXY:-1}
+    ports:
+      - "127.0.0.1:${API_PORT:-4100}:4100"
+    networks: [bcards_internal, bcards_edge]
+    mem_limit: 512m
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+volumes:
+  bcards_pgdata:
+    name: bcards_pgdata
+
+networks:
+  bcards_internal:
+    name: bcards_internal
+    internal: true
+  bcards_edge:
+    name: bcards_edge

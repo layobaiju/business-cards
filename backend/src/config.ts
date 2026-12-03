@@ -6,6 +6,8 @@ function required(name: string): string {
 
 export const config = {
   port: Number(process.env.PORT ?? 4100),
+  /** 127.0.0.1 on a bare host; 0.0.0.0 inside the container (Docker only publishes it on the host's 127.0.0.1). */
+  host: process.env.HOST ?? '127.0.0.1',
   databaseUrl: required('DATABASE_URL'),
   jwtSecret: (() => {
     const s = required('JWT_SECRET');
