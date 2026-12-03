@@ -1,0 +1,59 @@
+{
+  "expo": {
+    "name": "Business Cards",
+    "slug": "business-cards",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.businesscards.app",
+      "infoPlist": {
+        "NSBluetoothAlwaysUsageDescription": "Bluetooth is used to find a nearby phone and exchange business cards when you tap Connect.",
+        "NSContactsUsageDescription": "Lets you add a card you received to your phone's contacts."
+      }
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#E6F4FE",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false,
+      "package": "com.businesscards.app"
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "minSdkVersion": 24
+          }
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Choose a profile photo for your business card."
+        }
+      ],
+      [
+        "expo-contacts",
+        {
+          "contactsPermission": "Lets you add a card you received to your phone's contacts."
+        }
+      ]
+    ],
+    "scheme": "businesscards",
+    "extra": {
+      "apiUrl": "https://cards-api.example.com"
+    }
+  }
+}

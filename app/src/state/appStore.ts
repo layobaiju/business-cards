@@ -1,0 +1,126 @@
+import { create } from 'zustand';
+import { Card, DEFAULT_SHARING, Profile, SavedContact, SharingPrefs } from '../model/card';
+import * as storage from '../storage/storage';
+import { AppSettings, DEFAULT_SETTINGS } from '../storage/storage';
+import { api, loadSession } from '../api/client';
+
+interface AppState {
+  ready: boolean;
+  user: { id: string; email: string } | null;
+  profile?: Profile;
+  sharing: SharingPrefs;
+  contacts: SavedContact[];
+  settings: AppSettings;
+  syncError?: string;
+
+  init(): Promise<void>;
+  signedIn(): Promise<void>;
+  signOut(): Promise<void>;
+  saveProfile(p: Profile): Promise<void>;
+  saveSharing(s: SharingPrefs): Promise<void>;
+  saveSettings(s: Partial<AppSettings>): Promise<void>;
+  /** Called only after BOTH users approved the exchange. */
+  addExchangedContact(card: Card, at: Date): Promise<SavedContact>;
+  deleteContact(cardId: string): Promise<void>;
+  syncContacts(): Promise<void>;
+}
+
+export const useApp = create<AppState>((set, get) => ({
+  ready: false,
+  user: null,
+  sharing: DEFAULT_SHARING,
+  contacts: [],
+  settings: DEFAULT_SETTINGS,
+
+  async init() {
+    const [session, profile, sharing, contacts, settings] = await Promise.all([
+      loadSession(),
+      storage.loadProfile(),
+      storage.loadSharing(),
+      storage.loadContacts(),
+      storage.loadSettings(),
+    ]);
+    set({ ready: true, user: session?.user ?? null, profile, sharing, contacts, settings });
+  },
+
+  async signedIn() {
+    set({ user: api.user });
+    // Restore the server copy of the profile on a new device; never overwrite a local profile.
+    try {
+      if (!get().profile) {
+        const { profile } = await api.getProfile();
+        if (profile) set({ profile: await storage.saveProfile(profile) });
+      }
+      const { sharing } = await api.getSharing();
+      if (sharing) {
+        await storage.saveSharing(sharing);
+        set({ sharing });
+      }
+    } catch (e) {
+      set({ syncError: e instanceof Error ? e.message : String(e) });
+    }
+  },
+
+  async signOut() {
+    await api.logout();
+    set({ user: null });
+  },
+
+  async saveProfile(p) {
+    const saved = await storage.saveProfile(p);
+    set({ profile: saved });
+    if (api.isSignedIn) api.putProfile(saved).catch((e) => set({ syncError: String(e?.message ?? e) }));
+  },
+
+  async saveSharing(s) {
+    await storage.saveSharing(s);
+    set({ sharing: s });
+    if (api.isSignedIn) api.putSharing(s).catch((e) => set({ syncError: String(e?.message ?? e) }));
+  },
+
+  async saveSettings(partial) {
+    const s = { ...get().settings, ...partial };
+    await storage.saveSettings(s);
+    set({ settings: s });
+  },
+
+  async addExchangedContact(card, at) {
+    const { list, contact } = storage.upsertContact(get().contacts, card, at);
+    await storage.saveContacts(list);
+    set({ contacts: list });
+    // Upload only when the user opted in to cloud backup.
+    if (get().settings.cloudSync && api.isSignedIn) {
+      api.putContact(card, at.toISOString()).catch((e) => set({ syncError: String(e?.message ?? e) }));
+    }
+    return contact;
+  },
+
+  async deleteContact(cardId) {
+    const list = get().contacts.filter((c) => c.card.cardId !== cardId);
+    await storage.saveContacts(list);
+    set({ contacts: list });
+    if (get().settings.cloudSync && api.isSignedIn) api.deleteContact(cardId).catch(() => undefined);
+  },
+
+  async syncContacts() {
+    if (!get().settings.cloudSync || !api.isSignedIn) return;
+    try {
+      let list = get().contacts;
+      // push local -> server (server de-duplicates by cardId)
+      for (const c of list) await api.putContact(c.card, c.lastExchangedAt);
+      // pull server -> local (other devices)
+      const { contacts } = await api.listContacts();
+      for (const remote of contacts) {
+        const local = list.find((c) => c.card.cardId === remote.card.cardId);
+        if (!local) list = [remote, ...list];
+        else if (remote.lastExchangedAt > local.lastExchangedAt) {
+          list = list.map((c) => (c.card.cardId === remote.card.cardId ? remote : c));
+        }
+      }
+      await storage.saveContacts(list);
+      set({ contacts: list, syncError: undefined });
+    } catch (e) {
+      set({ syncError: e instanceof Error ? e.message : String(e) });
+    }
+  },
+}));
