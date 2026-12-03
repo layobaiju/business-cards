@@ -53,7 +53,7 @@
     ],
     "scheme": "businesscards",
     "extra": {
-      "apiUrl": "https://cards-api.example.com"
+      "apiUrl": "https://cards.dofida.in"
     }
   }
 }
