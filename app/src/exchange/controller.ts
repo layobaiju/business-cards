@@ -163,6 +163,7 @@ class ExchangeController {
     this.active = undefined;
     this.connectingTo = undefined;
     this.tieBreakSince.clear();
+    this.lostRaceTo.clear();
     this.tracker.clear();
     await ProximityBle?.stop().catch(() => undefined);
   }
@@ -280,7 +281,8 @@ class ExchangeController {
 
   private onLinkUp(linkId: string, role: 'central' | 'peripheral', maxChunk: number) {
     if (role === 'central') {
-      if (this.connectingTo) this.ensureCentralSession(linkId, maxChunk, fromHex(this.connectingTo));
+      if (this.connectingTo && !this.active) this.ensureCentralSession(linkId, maxChunk, fromHex(this.connectingTo));
+      else if (!this.links.has(linkId)) void ProximityBle?.disconnect(linkId); // lost the race / cancelled
       return;
     }
     // Incoming connection: rate limit, then wait for HELLO to learn who it is.
@@ -368,14 +370,25 @@ class ExchangeController {
           // LOWER token. If the peer's token is lower, its connection wins and ours is dropped.
           if (samePeer && current.link.role === 'central' && current.session.phase === 'handshaking' &&
               compareBytes(e.peerToken, this.myToken) < 0) {
-            current.link.close();
-            this.links.delete(current.link.linkId);
+            // Update bookkeeping BEFORE closing so the resulting link-down event is ignored.
             this.active = { link, session };
+            this.links.delete(current.link.linkId);
+            current.link.close();
             set({ phase: 'handshaking' });
             return;
           }
           void session.reject('BUSY').finally(() => link.close());
           return;
+        }
+        // Our own outgoing connection is still being set up. Apply the same rule as above so both
+        // phones independently keep the SAME link (the one initiated by the lower token).
+        if (!this.active && this.connectingTo) {
+          const peerIsLower = compareBytes(e.peerToken, this.myToken) < 0;
+          if (this.connectingTo !== toHex(e.peerToken) || !peerIsLower) {
+            void session.reject('BUSY').finally(() => link.close());
+            return;
+          }
+          // The peer's connection wins; our pending outgoing link is dropped when it comes up.
         }
         this.active = { link, session };
         this.connectingTo = undefined;
@@ -400,13 +413,38 @@ class ExchangeController {
         return;
       case 'closed':
         if (this.active?.session !== session) {
-          link.close();
           this.links.delete(link.linkId);
+          link.close();
           return;
         }
+        if (this.lostTieBreak(link, session, e.reason)) return;
         void this.onSessionClosed(e.reason);
         return;
     }
+  }
+
+  private lostRaceTo = new Set<string>();
+
+  /**
+   * Both phones connected to each other at once and the peer (lower token) rejected OUR link with
+   * BUSY because its own link wins. That isn't an error: drop our link and wait for the peer's
+   * HELLO on the incoming link. Only tolerated once per peer, so a genuinely busy phone still
+   * surfaces as "busy".
+   */
+  private lostTieBreak(link: BleLink, session: ExchangeSession, reason: CloseReason): boolean {
+    const peer = session.peerToken;
+    if (reason.kind !== 'peerError' || reason.code !== 'BUSY' || link.role !== 'central' || !peer) return false;
+    const key = toHex(peer);
+    if (compareBytes(peer, this.myToken) >= 0 || this.lostRaceTo.has(key)) return false;
+    this.lostRaceTo.add(key);
+    this.active = undefined;
+    this.connectingTo = undefined;
+    this.links.delete(link.linkId);
+    link.close();
+    this.tieBreakSince.set(key, Date.now());
+    this.discoveryDeadline = Date.now() + TIMEOUTS.discoveryMs;
+    set({ phase: 'discovering', waitingForPeer: true });
+    return true;
   }
 
   private async onSessionClosed(reason: CloseReason) {
