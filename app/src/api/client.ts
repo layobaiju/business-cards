@@ -145,6 +145,11 @@ export const api = {
       );
     }
   },
+  /** Permanently deletes the account on the server (with the feedback answer), then forgets the session. */
+  async deleteAccount(reason: string, comment: string | undefined, device: { platform: string; appVersion?: string }) {
+    await authed<{ ok: true }>('/api/v1/account', { method: 'DELETE', body: JSON.stringify({ reason, comment, ...device }) });
+    await setSession(null);
+  },
   getEntitlement: () => authed<{ entitlement: Entitlement }>('/api/v1/me/entitlement'),
   getPublicCard: () => authed<{ publicCard: PublicCardState }>('/api/v1/me/public-card'),
   putPublicCard: (enabled: boolean, fields: SharingPrefs, newLink = false) =>

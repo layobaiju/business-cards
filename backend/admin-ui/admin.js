@@ -66,6 +66,7 @@ function shell(active, ...content) {
         link('#/users', 'Users'),
         link('#/installs', 'Installs'),
         link('#/errors', 'Bugs'),
+        link('#/deletions', 'Deleted accounts'),
         link('#/settings', 'Free period & billing'),
         h('div', { class: 'spacer' }),
         h('div', { class: 'who' }, me ? me.email : ''),
@@ -174,7 +175,7 @@ async function overview() {
   shell('#/overview',
     h('h1', {}, 'Overview'),
     h('div', { class: 'grid' },
-      tile('Users', n(o.users.total), `${n(o.users.new7d)} new this week · ${n(o.users.google)} with Google`),
+      tile('Users', n(o.users.total), `${n(o.users.new7d)} new this week · ${n(o.users.deleted30d)} deleted in 30 days`),
       tile('Active (7 days)', n(o.users.active7d)),
       tile('App installs', n(o.installs.total), `${n(o.installs.new7d)} new this week · ${n(o.installs.signedIn)} signed in`),
       tile('Open bugs', n(o.errors.open), `${n(o.errors.events24h)} reports in 24 h`),
@@ -466,6 +467,34 @@ async function errorDetail(fp) {
   );
 }
 
+async function deletions(params) {
+  const page = Number(params.get('page') || 1);
+  const r = await api(`/deletions?page=${page}`);
+  const label = (k) => r.reasons[k] || k;
+  shell('#/deletions',
+    h('h1', {}, 'Deleted accounts'),
+    h('p', { class: 'muted' }, 'Feedback people gave when they deleted their account in the app. Their data is gone; only the answer, a masked email and basic stats are kept.'),
+    h('div', { class: 'grid' },
+      tile('Deleted (all time)', n(r.total)),
+      tile('Deleted (30 days)', n(r.last30d)),
+    ),
+    h('h2', {}, 'Why people left'),
+    table(['Reason', { label: 'People', num: true }, { label: 'Share', num: true }],
+      r.byReason.map((x) => ({ cells: [label(x.reason), n(x.n), r.total ? Math.round((x.n / r.total) * 100) + '%' : '—'] }))),
+    h('h2', {}, 'Latest'),
+    table(['When', 'Reason', 'Comment', 'Account', 'Used for', { label: 'Saved contacts', num: true }, 'Device'],
+      r.deletions.map((d) => ({
+        cells: [
+          fmtDate(d.deleted_at), label(d.reason), d.comment || h('span', { class: 'muted' }, '—'),
+          h('div', {}, d.email_masked || '—', d.created_by === 'admin' ? h('div', { class: 'muted' }, 'created by admin') : null),
+          d.account_age_days === 0 ? 'less than a day' : `${d.account_age_days} days`,
+          n(d.contacts_count), [d.platform, d.app_version && 'v' + d.app_version].filter(Boolean).join(' ') || '—',
+        ],
+      }))),
+    pager(r.page, r.pageSize, r.total, (p) => (location.hash = `#/deletions?page=${p}`)),
+  );
+}
+
 async function settings() {
   const { settings: s } = await api('/settings');
   const billing = h('input', { type: 'checkbox', checked: s.billingEnabled });
@@ -519,6 +548,7 @@ async function route() {
     else if (parts[0] === 'errors' && parts[1]) await errorDetail(parts[1]);
     else if (parts[0] === 'errors') await errors(params);
     else if (parts[0] === 'settings') await settings();
+    else if (parts[0] === 'deletions') await deletions(params);
     else await overview();
   } catch (e) {
     if (e.message !== 'signed out') shell('', h('h1', {}, 'Something went wrong'), h('p', { class: 'err' }, e.message));

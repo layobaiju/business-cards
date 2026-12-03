@@ -1,9 +1,8 @@
 import { Alert, ScrollView, Text } from 'react-native';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
-import * as Contacts from 'expo-contacts/legacy';
 import { useApp } from '../../state/appStore';
 import { CardDetail } from '../../components/CardViews';
-import { toNativeContact } from '../../components/nativeContact';
+import { addToPhoneContacts } from '../../components/nativeContact';
 import { Button, styles } from '../../components/ui';
 import { space } from '../../theme/theme';
 
@@ -29,7 +28,7 @@ export default function ContactScreen() {
       <Button
         title="Add to phone contacts"
         style={{ marginTop: space(5) }}
-        onPress={() => void Contacts.presentFormAsync(null, toNativeContact(contact.card), { isNew: true })}
+        onPress={() => void addToPhoneContacts(contact.card)}
       />
       <Button
         variant="ghost"

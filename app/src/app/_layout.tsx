@@ -48,8 +48,13 @@ export default function RootLayout() {
         <Stack.Screen name="index" options={{ headerShown: false }} />
         <Stack.Screen name="sign-in" options={{ headerShown: false }} />
         <Stack.Screen name="profile" options={{ title: 'My card' }} />
-        <Stack.Screen name="connect" options={{ headerShown: false, presentation: 'fullScreenModal', gestureEnabled: false }} />
+        <Stack.Screen
+          name="connect"
+          // Transparent so the pop-up sits over the home screen, as in the sketch.
+          options={{ headerShown: false, presentation: 'transparentModal', animation: 'fade', gestureEnabled: false, contentStyle: { backgroundColor: 'transparent' } }}
+        />
         <Stack.Screen name="contact/[cardId]" options={{ title: '' }} />
+        <Stack.Screen name="delete-account" options={{ title: '' }} />
         <Stack.Screen name="subscribe" options={{ title: '' , presentation: 'modal' }} />
       </Stack>
     </>

@@ -3,6 +3,8 @@ import { Card, DEFAULT_SHARING, Profile, SavedContact, SharingPrefs } from '../m
 import * as storage from '../storage/storage';
 import { AppSettings, DEFAULT_SETTINGS } from '../storage/storage';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Platform } from 'react-native';
+import * as Application from 'expo-application';
 import { api, Entitlement, loadSession } from '../api/client';
 import { registerInstall } from '../telemetry/telemetry';
 import { signOutGoogle } from '../auth/google';
@@ -24,6 +26,8 @@ interface AppState {
   refreshEntitlement(): Promise<void>;
   signedIn(): Promise<void>;
   signOut(): Promise<void>;
+  /** Deletes the account on the server and all its data on this phone. */
+  deleteAccount(reason: string, comment?: string): Promise<void>;
   saveProfile(p: Profile): Promise<void>;
   saveSharing(s: SharingPrefs): Promise<void>;
   saveSettings(s: Partial<AppSettings>): Promise<void>;
@@ -94,6 +98,13 @@ export const useApp = create<AppState>((set, get) => ({
     await signOutGoogle();
     await AsyncStorage.removeItem(ENTITLEMENT_KEY);
     set({ user: null, entitlement: undefined });
+  },
+
+  async deleteAccount(reason, comment) {
+    await api.deleteAccount(reason, comment, { platform: Platform.OS, appVersion: Application.nativeApplicationVersion ?? undefined });
+    await signOutGoogle();
+    await storage.clearAccountData();
+    set({ user: null, profile: undefined, contacts: [], sharing: DEFAULT_SHARING, settings: DEFAULT_SETTINGS, entitlement: undefined, syncError: undefined });
   },
 
   async saveProfile(p) {

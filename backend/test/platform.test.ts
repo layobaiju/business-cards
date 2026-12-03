@@ -212,6 +212,33 @@ describe('admin-created accounts', () => {
   });
 });
 
+describe('account deletion', () => {
+  it('deletes everything for the account, records the feedback, and frees the email and phone', async () => {
+    const body = signup('leaver@example.com');
+    const u = await r().post('/api/v1/auth/register').send(body);
+    const auth = `Bearer ${u.body.accessToken}`;
+    const card = { cardId: randomUUID(), fullName: 'Leaver' };
+    await r().put('/api/v1/me/profile').set('Authorization', auth).send({ profile: card });
+    await r().put(`/api/v1/contacts/${randomUUID()}`).set('Authorization', auth).send({ card: { cardId: randomUUID(), fullName: 'X' }, exchangedAt: new Date().toISOString() }).catch(() => undefined);
+
+    expect((await request(app).delete('/api/v1/account').set('Authorization', auth).send({ reason: 'nonsense' })).status).toBe(400);
+    const del = await request(app).delete('/api/v1/account').set('Authorization', auth).send({ reason: 'privacy', comment: 'Just because', platform: 'android', appVersion: '1.0.0' });
+    expect(del.status).toBe(200);
+
+    expect((await r().get('/api/v1/me/profile').set('Authorization', auth)).status).toBe(401);
+    expect((await r().post('/api/v1/auth/refresh').send({ refreshToken: u.body.refreshToken })).status).toBe(401);
+    expect((await r().post('/api/v1/auth/login').send({ login: body.email, password: PW })).status).toBe(401);
+    // Same email and phone can sign up again as a new account.
+    expect((await r().post('/api/v1/auth/register').send(body)).status).toBe(201);
+
+    const cookie = await adminLogin();
+    const d = await r().get('/admin/api/deletions').set('Cookie', cookie);
+    expect(d.body.deletions[0]).toMatchObject({ reason: 'privacy', comment: 'Just because', email_masked: 'le***@example.com', platform: 'android' });
+    expect(JSON.stringify(d.body)).not.toContain('leaver@example.com');
+    expect(d.body.byReason[0]).toMatchObject({ reason: 'privacy', n: 1 });
+  });
+});
+
 describe('website', () => {
   it('serves the home page, privacy policy and account deletion page', async () => {
     for (const path of ['/', '/privacy', '/delete-account']) {

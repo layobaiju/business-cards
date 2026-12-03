@@ -207,6 +207,14 @@ export default function ProfileScreen() {
           <Button variant="secondary" title="+" style={{ width: 52, paddingHorizontal: 0 }} onPress={() => void app.saveSettings({ rssiThreshold: Math.min(-35, app.settings.rssiThreshold + 5) })} />
         </View>
 
+        <View style={[styles.card, styles.row, { justifyContent: 'space-between', marginTop: space(3) }]}>
+          <View style={{ flex: 1, paddingRight: space(3) }}>
+            <Text style={styles.body}>Open the exchange pop-up when the app starts</Text>
+            <Text style={styles.muted}>Off: tap Connect on the home screen instead.</Text>
+          </View>
+          <Switch value={app.settings.openOnLaunch} onValueChange={(v) => void app.saveSettings({ openOnLaunch: v })} />
+        </View>
+
         <Text style={[styles.h2, { marginTop: space(8) }]}>Account</Text>
         <View style={[styles.card, { marginTop: space(3) }]}>
           <View style={[styles.row, { justifyContent: 'space-between' }]}>
@@ -243,6 +251,7 @@ export default function ProfileScreen() {
               router.replace('/sign-in');
             }}
           />
+          <Button variant="ghost" title="Delete account" style={{ marginTop: space(1) }} onPress={() => router.push('/delete-account')} />
         </View>
       </ScrollView>
     </KeyboardAvoidingView>

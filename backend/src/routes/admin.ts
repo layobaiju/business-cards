@@ -10,6 +10,7 @@ import { all, get, nowIso, run } from '../db.js';
 import { entitlementFor, freeUntil } from '../entitlement.js';
 import { HttpError } from '../errors.js';
 import { getSettings, saveSettings } from '../settings.js';
+import { DELETION_REASONS } from './deleteAccount.js';
 
 /** JSON API for the admin website (/admin). Cookie sessions only. */
 export const adminApi = Router();
@@ -54,6 +55,7 @@ adminApi.get('/overview', (_req, res) => {
       new7d: count('SELECT count(*) n FROM users WHERE created_at > ?', daysAgo(7)),
       active7d: count('SELECT count(*) n FROM users WHERE last_seen_at > ?', daysAgo(7)),
       disabled: count('SELECT count(*) n FROM users WHERE disabled_at IS NOT NULL'),
+      deleted30d: count('SELECT count(*) n FROM account_deletions WHERE deleted_at > ?', daysAgo(30)),
     },
     installs: {
       total: count('SELECT count(*) n FROM installs'),
@@ -254,6 +256,19 @@ adminApi.patch('/errors/:fp', (req, res) => {
   if (b.status) run('UPDATE error_groups SET status = ? WHERE fingerprint = ?', b.status, fp);
   if (b.note !== undefined) run('UPDATE error_groups SET note = ? WHERE fingerprint = ?', b.note, fp);
   res.json({ ok: true });
+});
+
+adminApi.get('/deletions', (req, res) => {
+  const { page } = pageQuery.parse(req.query);
+  res.json({
+    reasons: DELETION_REASONS,
+    total: count('SELECT count(*) n FROM account_deletions'),
+    last30d: count('SELECT count(*) n FROM account_deletions WHERE deleted_at > ?', daysAgo(30)),
+    byReason: all('SELECT reason, count(*) n FROM account_deletions GROUP BY reason ORDER BY n DESC'),
+    page,
+    pageSize: PAGE,
+    deletions: all('SELECT * FROM account_deletions ORDER BY id DESC LIMIT ? OFFSET ?', PAGE, (page - 1) * PAGE),
+  });
 });
 
 adminApi.get('/settings', (_req, res) => res.json({ settings: getSettings() }));

@@ -12,11 +12,13 @@ const KEYS = {
 export interface AppSettings {
   rssiThreshold: number;
   viewMode: 'list' | 'compact';
+  /** Open the exchange pop-up as soon as the app starts (sketch, image 1). */
+  openOnLaunch: boolean;
   /** Upload received contacts to the user's account. Off until the user opts in. */
   cloudSync: boolean;
 }
 
-export const DEFAULT_SETTINGS: AppSettings = { rssiThreshold: -60, viewMode: 'list', cloudSync: false };
+export const DEFAULT_SETTINGS: AppSettings = { rssiThreshold: -60, viewMode: 'list', cloudSync: false, openOnLaunch: true };
 
 async function readJson<T>(key: string): Promise<T | undefined> {
   const raw = await AsyncStorage.getItem(key);
@@ -89,4 +91,10 @@ export function upsertContact(list: SavedContact[], card: Card, at: Date): { lis
   }
   const contact: SavedContact = { card, firstExchangedAt: iso, lastExchangedAt: iso, exchangeCount: 1 };
   return { list: [contact, ...list], contact, isNew: true };
+}
+
+/** Removes everything this app stored on the phone for the account (used after deleting the account). */
+export async function clearAccountData() {
+  const keys = (await AsyncStorage.getAllKeys()).filter((k) => k.startsWith('bcx.') && k !== 'bcx.installId.v1');
+  await AsyncStorage.multiRemove(keys);
 }

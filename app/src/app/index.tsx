@@ -7,6 +7,9 @@ import { Avatar, Button, styles } from '../components/ui';
 import { CardStack, CardTile } from '../components/CardViews';
 import { colors, radius, space } from '../theme/theme';
 
+/** Opened once per app launch, so returning to Home later doesn't reopen it. */
+let openedOnLaunch = false;
+
 /** Home: "our visiting cards" with the list / compact view toggle (sketch, images 2–4). */
 export default function Home() {
   const { user, profile, contacts, settings, entitlement } = useApp();
@@ -15,6 +18,13 @@ export default function Home() {
     void useApp.getState().syncContacts();
     void useApp.getState().refreshEntitlement();
   }, []);
+
+  // Sketch, image 1: the app opens with the exchange pop-up; Cancel shows this screen.
+  useEffect(() => {
+    if (openedOnLaunch || !user || !profile || !settings.openOnLaunch) return;
+    openedOnLaunch = true;
+    if (!entitlement || entitlement.hasAccess) router.push('/connect');
+  }, [user, profile]);
 
   if (!user) return <Redirect href="/sign-in" />;
   if (!profile) return <Redirect href="/profile" />;
@@ -39,7 +49,7 @@ export default function Home() {
           )}
         </Pressable>
         <View style={{ flex: 1 }}>
-          <Text style={styles.h1}>Cards</Text>
+          <Text style={styles.h1}>Our visiting cards</Text>
           <Text style={styles.muted}>
             {contacts.length} saved · {settings.viewMode === 'list' ? 'List view' : 'Compact view'}
           </Text>

@@ -2,8 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Animated, Linking, Pressable, ScrollView, Switch, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import * as Contacts from 'expo-contacts/legacy';
-import { toNativeContact } from '../components/nativeContact';
+import { addToPhoneContacts } from '../components/nativeContact';
 import { useApp } from '../state/appStore';
 import { exchange, ExchangeErrorKind, useExchange } from '../exchange/controller';
 import { proximityLabel } from '../ble/proximity';
@@ -27,10 +26,11 @@ export default function ConnectScreen() {
     router.back();
   };
 
+  const sheet = phase === 'idle' || phase === 'starting' || phase === 'discovering' || phase === 'connecting' || phase === 'handshaking';
+  if (sheet) return <ExchangeSheet onCancel={close} />;
+
   return (
-    <SafeAreaView style={styles.screen}>
-      {phase === 'idle' || phase === 'starting' ? <ReadyView /> : null}
-      {phase === 'discovering' || phase === 'connecting' || phase === 'handshaking' ? <SearchingView onCancel={close} /> : null}
+    <SafeAreaView style={[styles.screen, { backgroundColor: colors.bg }]}>
       {phase === 'secured' ? <ShareSelectView onCancel={close} /> : null}
       {phase === 'waitingPeerCard' ? <WaitingView text="Waiting for the other person to choose what to share…" onCancel={close} /> : null}
       {phase === 'reviewing' ? <ApprovalView /> : null}
@@ -41,88 +41,80 @@ export default function ConnectScreen() {
   );
 }
 
-// ---------------------------------------------------------------- A. Connect
+// ---------------------------------------------------------------- A + B. The exchange pop-up
 
-function ReadyView() {
-  const profile = useApp((s) => s.profile)!;
-  const starting = useExchange((s) => s.phase === 'starting');
-  return (
-    <View style={[styles.content, { flex: 1, justifyContent: 'space-between' }]}>
-      <Pressable onPress={() => router.back()} hitSlop={12}>
-        <Text style={{ color: colors.muted, fontSize: 16 }}>Close</Text>
-      </Pressable>
-      <View style={{ alignItems: 'center' }}>
-        <Avatar uri={profile.photo} name={profile.fullName} size={112} />
-        <Text style={[styles.h1, { marginTop: space(4) }]}>{profile.fullName}</Text>
-        {profile.jobTitle || profile.company ? (
-          <Text style={styles.muted}>{[profile.jobTitle, profile.company].filter(Boolean).join(' · ')}</Text>
-        ) : null}
-        <Text style={[styles.body, { textAlign: 'center', marginTop: space(8), color: colors.muted }]}>
-          Bring your phone close to another device to exchange contact information.
-        </Text>
-        <View style={{ marginTop: space(4) }}>
-          <Pill text={starting ? 'Starting Bluetooth…' : 'Ready'} tone={starting ? 'accent' : 'muted'} />
-        </View>
-      </View>
-      <Button testID="start-connect" title="Connect" loading={starting} onPress={() => void exchange.start(introName(profile.fullName))} />
-    </View>
-  );
-}
-
-function introName(fullName: string) {
-  // Only the first name is revealed before anyone consents to share a card.
-  return fullName.trim().split(/\s+/)[0] ?? 'Someone';
-}
-
-// ---------------------------------------------------------------- B. Searching / nearby
-
-function SearchingView({ onCancel }: { onCancel: () => void }) {
+/**
+ * The "NFC-style" pop-up from the sketch: it slides up over the home screen, starts looking for
+ * the other phone right away, and Cancel returns to the home screen ("our visiting cards").
+ */
+function ExchangeSheet({ onCancel }: { onCancel: () => void }) {
   const profile = useApp((s) => s.profile)!;
   const { phase, nearby, rssiThreshold, waitingForPeer, advertising, error } = useExchange();
+  const slide = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    Animated.timing(slide, { toValue: 1, duration: 260, useNativeDriver: true }).start();
+    if (useExchange.getState().phase === 'idle' || useExchange.getState().phase === 'error') void exchange.start(introName(profile.fullName));
+  }, []);
+
   const status =
-    phase === 'connecting'
-      ? 'Connecting…'
-      : phase === 'handshaking'
-        ? 'Securing connection…'
-        : waitingForPeer
-          ? 'Phone detected — hold them together…'
-          : nearby.length > 0
-            ? 'Bring the phones closer, or pick one below'
-            : 'Looking for nearby phones…';
+    phase === 'idle' || phase === 'starting'
+      ? 'Starting Bluetooth…'
+      : phase === 'connecting'
+        ? 'Connecting…'
+        : phase === 'handshaking'
+          ? 'Securing connection…'
+          : waitingForPeer
+            ? 'Phone detected — keep them together…'
+            : nearby.length > 0
+              ? 'Bring the phones closer, or pick one below'
+              : 'Hold your phone near the other phone';
 
   return (
-    <View style={{ flex: 1 }}>
-      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-        <PulseRings size={260}>
-          <Avatar uri={profile.photo} name={profile.fullName} size={96} />
-        </PulseRings>
-        <Text style={[styles.h2, { marginTop: space(4), textAlign: 'center', paddingHorizontal: space(6) }]}>{status}</Text>
-        {!advertising ? (
-          <Text style={[styles.muted, { textAlign: 'center', paddingHorizontal: space(8), marginTop: space(2) }]}>
+    <View style={{ flex: 1, justifyContent: 'flex-end' }}>
+      <Pressable accessibilityLabel="Close" style={{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, backgroundColor: 'rgba(0,0,0,0.45)' }} onPress={onCancel} />
+      <Animated.View
+        style={{
+          backgroundColor: colors.surface,
+          borderTopLeftRadius: 28,
+          borderTopRightRadius: 28,
+          paddingHorizontal: space(5),
+          paddingTop: space(3),
+          paddingBottom: space(8),
+          transform: [{ translateY: slide.interpolate({ inputRange: [0, 1], outputRange: [420, 0] }) }],
+        }}
+      >
+        <View style={{ alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: colors.border, marginBottom: space(4) }} />
+        <Text style={[styles.h2, { textAlign: 'center' }]}>Ready to exchange</Text>
+        <View style={{ alignItems: 'center', marginVertical: space(2) }}>
+          <PulseRings size={170}>
+            <View style={{ width: 84, height: 84, borderRadius: 42, backgroundColor: colors.accentSoft, alignItems: 'center', justifyContent: 'center' }}>
+              {/* phone glyph */}
+              <View style={{ width: 30, height: 46, borderRadius: 6, borderWidth: 3, borderColor: colors.accent, alignItems: 'center', justifyContent: 'flex-end', paddingBottom: 3 }}>
+                <View style={{ width: 8, height: 2, borderRadius: 1, backgroundColor: colors.accent }} />
+              </View>
+            </View>
+          </PulseRings>
+        </View>
+        <Text style={[styles.body, { textAlign: 'center', color: colors.ink }]}>{status}</Text>
+        <Text style={[styles.muted, { textAlign: 'center', marginTop: space(1) }]}>
+          The other person also opens the app. You'll both preview each other's card before anything is saved.
+        </Text>
+        {!advertising && phase === 'discovering' ? (
+          <Text style={[styles.muted, { textAlign: 'center', marginTop: space(2) }]}>
             This phone can't be discovered by others, but it can still find and connect to them.
           </Text>
         ) : null}
-        {error?.kind === 'connectFailed' ? (
-          <Text style={[styles.error, { marginTop: space(2) }]}>Couldn't connect. Still searching…</Text>
-        ) : null}
-      </View>
+        {error?.kind === 'connectFailed' ? <Text style={[styles.error, { textAlign: 'center' }]}>Couldn't connect. Still searching…</Text> : null}
 
-      {/* Bottom sheet, like the OS "Ready to scan" pop-up in the sketch. */}
-      <View style={{ backgroundColor: colors.surface, borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg, padding: space(5), borderWidth: 1, borderColor: colors.border, maxHeight: 360 }}>
-        <Text style={styles.label}>NEARBY</Text>
-        <ScrollView style={{ maxHeight: 200 }}>
-          {nearby.length === 0 ? (
-            <Text style={[styles.muted, { paddingVertical: space(3) }]}>No phones found yet. The other person must also tap Connect.</Text>
-          ) : (
-            nearby.map((d) => (
-              <View key={d.tokenHex} style={[styles.row, { paddingVertical: space(2.5), gap: space(3) }]}>
-                <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: colors.accentSoft, alignItems: 'center', justifyContent: 'center' }}>
-                  <Text>📱</Text>
-                </View>
+        {nearby.length > 0 ? (
+          <ScrollView style={{ maxHeight: 170, marginTop: space(3) }}>
+            {nearby.map((d) => (
+              <View key={d.tokenHex} style={[styles.row, { paddingVertical: space(2), gap: space(3) }]}>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.body}>Phone {d.tokenHex.slice(-4).toUpperCase()}</Text>
                   <Text style={styles.muted}>
-                    {proximityLabel(d.rssi, rssiThreshold)} · {d.rssi} dBm (estimate)
+                    {proximityLabel(d.rssi, rssiThreshold)} · signal {d.rssi} dBm (estimate)
                   </Text>
                 </View>
                 <Button
@@ -133,13 +125,19 @@ function SearchingView({ onCancel }: { onCancel: () => void }) {
                   onPress={() => void exchange.connect(d.tokenHex)}
                 />
               </View>
-            ))
-          )}
-        </ScrollView>
-        <Button variant="secondary" title="Cancel" onPress={onCancel} style={{ marginTop: space(3) }} />
-      </View>
+            ))}
+          </ScrollView>
+        ) : null}
+
+        <Button testID="cancel-exchange" variant="secondary" title="Cancel" onPress={onCancel} style={{ marginTop: space(4) }} />
+      </Animated.View>
     </View>
   );
+}
+
+function introName(fullName: string) {
+  // Only the first name is revealed before anyone consents to share a card.
+  return fullName.trim().split(/\s+/)[0] ?? 'Someone';
 }
 
 // ---------------------------------------------------------------- D. Share selection
@@ -268,7 +266,7 @@ function SuccessView() {
 
   const addToPhone = async () => {
     // Opens the system "new contact" form pre-filled; the user confirms (or cancels) in the OS UI.
-    await Contacts.presentFormAsync(null, toNativeContact(peerCard), { isNew: true });
+    await addToPhoneContacts(peerCard);
     setSavedToPhone(true);
   };
 

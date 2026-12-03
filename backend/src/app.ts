@@ -14,6 +14,7 @@ import { telemetryRouter } from './routes/telemetry.js';
 import { publicRouter } from './routes/public.js';
 import { adminApi } from './routes/admin.js';
 import { siteRouter } from './routes/site.js';
+import { deleteAccountRouter } from './routes/deleteAccount.js';
 
 const ADMIN_UI_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'admin-ui');
 
@@ -33,6 +34,7 @@ export function createApp() {
   app.use('/api/v1/auth', authRouter);
   app.use('/api/v1', telemetryRouter);
   app.use('/api/v1/me', requireAuth, meRouter);
+  app.use('/api/v1/account', requireAuth, deleteAccountRouter);
   app.use('/api/v1/contacts', requireAuth, contactsRouter);
 
   // Public card pages for people without the app.
