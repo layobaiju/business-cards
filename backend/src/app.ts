@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { telemetryRouter } from './routes/telemetry.js';
 import { publicRouter } from './routes/public.js';
 import { adminApi } from './routes/admin.js';
+import { siteRouter } from './routes/site.js';
 
 const ADMIN_UI_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'admin-ui');
 
@@ -44,7 +45,8 @@ export function createApp() {
     res.set('Cache-Control', 'no-store');
     next();
   }, express.static(ADMIN_UI_DIR, { index: 'index.html' }));
-  app.get('/', (_req, res) => res.json({ service: 'business-cards-api', ok: true }));
+  // Public website (home page, privacy policy).
+  app.use(siteRouter);
 
   app.use((_req, _res, next) => next(new HttpError(404, 'NOT_FOUND', 'Not found')));
   app.use(errorHandler);

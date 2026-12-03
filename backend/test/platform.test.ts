@@ -212,6 +212,17 @@ describe('admin-created accounts', () => {
   });
 });
 
+describe('website', () => {
+  it('serves the home page, privacy policy and account deletion page', async () => {
+    for (const path of ['/', '/privacy', '/delete-account']) {
+      const res = await r().get(path);
+      expect(res.status, path).toBe(200);
+      expect(res.headers['content-type']).toContain('text/html');
+    }
+    expect((await r().get('/')).text).toContain('Swap business cards');
+  });
+});
+
 describe('public card pages', () => {
   it('shows only the fields the user chose, escapes HTML, and offers a vCard', async () => {
     const u = await r().post('/api/v1/auth/register').send(signup('pub@example.com'));
