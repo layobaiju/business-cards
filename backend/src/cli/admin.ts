@@ -8,6 +8,7 @@
 import { randomUUID } from 'node:crypto';
 import { createInterface } from 'node:readline';
 import { hashPassword } from '../auth.js';
+import { PASSWORD_RULES } from '../accounts.js';
 import { all, db, get, nowIso, run } from '../db.js';
 import { migrate } from '../migrate.js';
 
@@ -60,7 +61,8 @@ async function main() {
   if (cmd === 'create' && exists) throw new Error(`Admin ${email} already exists (use set-password).`);
   if (cmd === 'set-password' && !exists) throw new Error(`No admin ${email} (use create).`);
   const pw = await readPassword();
-  if (pw.length < 8) throw new Error('Password must be at least 8 characters');
+  const missing = PASSWORD_RULES.filter((r) => !r.test(pw)).map((r) => r.label.toLowerCase());
+  if (missing.length) throw new Error(`Password needs: ${missing.join(', ')}`);
   const h = await hashPassword(pw);
   if (cmd === 'create') run('INSERT INTO admins (id, email, password_hash, created_at) VALUES (?, ?, ?, ?)', randomUUID(), email, h, nowIso());
   else {

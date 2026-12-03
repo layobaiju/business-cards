@@ -28,8 +28,12 @@ setGoogleVerifierForTests(async (token) => {
   throw new HttpError(401, 'INVALID_GOOGLE_TOKEN', 'bad');
 });
 
+const PW = 'Correct-Horse-9';
+let phoneN = 0;
+const signup = (email: string) => ({ name: 'Test User', email, phone: `+9197${String(++phoneN).padStart(8, '0')}`, password: PW });
+
 const ADMIN_EMAIL = 'admin@example.test';
-const ADMIN_PW = 'admin-test-password';
+const ADMIN_PW = 'Admin-Test-Pass-1';
 
 beforeAll(async () => {
   migrate(() => undefined);
@@ -62,7 +66,7 @@ describe('google sign-in', () => {
   });
 
   it('links to an existing email account with the same verified email', async () => {
-    const reg = await r().post('/api/v1/auth/register').send({ email: 'linked@example.com', password: 'correct horse battery' });
+    const reg = await r().post('/api/v1/auth/register').send(signup('linked@example.com'));
     const g = await r().post('/api/v1/auth/google').send({ idToken: 'google-token-linked-xxxxxxx' });
     expect(g.status).toBe(200);
     expect(g.body.user.id).toBe(reg.body.user.id);
@@ -75,7 +79,7 @@ describe('google sign-in', () => {
 
 describe('access (free now, subscription later)', () => {
   it('is free for everyone while billing is off, and respects the free period once on', async () => {
-    const u = await r().post('/api/v1/auth/register').send({ email: 'ent@example.com', password: 'correct horse battery' });
+    const u = await r().post('/api/v1/auth/register').send(signup('ent@example.com'));
     const auth = `Bearer ${u.body.accessToken}`;
     let e = (await r().get('/api/v1/me/entitlement').set('Authorization', auth)).body.entitlement;
     expect(e).toMatchObject({ status: 'free', hasAccess: true, billingEnabled: false });
@@ -102,7 +106,7 @@ describe('installs and bug reports', () => {
     const installId = randomUUID();
     const dev = { installId, platform: 'android', appVersion: '1.0.0', osVersion: '14', deviceModel: 'Pixel 8' };
     expect((await r().post('/api/v1/installs').send(dev)).status).toBe(200);
-    const u = await r().post('/api/v1/auth/register').send({ email: 'dev@example.com', password: 'correct horse battery' });
+    const u = await r().post('/api/v1/auth/register').send(signup('dev@example.com'));
     await r().post('/api/v1/installs').set('Authorization', `Bearer ${u.body.accessToken}`).send(dev);
 
     const report = (line: number) => ({
@@ -143,7 +147,7 @@ describe('admin panel security', () => {
     expect((await r().get('/admin/api/overview')).status).toBe(401);
     expect((await r().post('/admin/api/login').set('X-Admin-Request', '1').send({ email: ADMIN_EMAIL, password: 'wrong' })).status).toBe(401);
     // App bearer tokens never grant admin access.
-    const u = await r().post('/api/v1/auth/register').send({ email: 'sneaky@example.com', password: 'correct horse battery' });
+    const u = await r().post('/api/v1/auth/register').send(signup('sneaky@example.com'));
     expect((await r().get('/admin/api/overview').set('Authorization', `Bearer ${u.body.accessToken}`)).status).toBe(401);
 
     const cookie = await adminLogin();
@@ -167,18 +171,50 @@ describe('admin panel security', () => {
   });
 
   it('disabling a user signs them out everywhere', async () => {
-    const u = await r().post('/api/v1/auth/register').send({ email: 'bad@example.com', password: 'correct horse battery' });
+    const u = await r().post('/api/v1/auth/register').send(signup('bad@example.com'));
     const cookie = await adminLogin();
     await r().patch(`/admin/api/users/${u.body.user.id}`).set('Cookie', cookie).set('X-Admin-Request', '1').send({ disabled: true });
     expect((await r().get('/api/v1/me/profile').set('Authorization', `Bearer ${u.body.accessToken}`)).status).toBe(403);
     expect((await r().post('/api/v1/auth/refresh').send({ refreshToken: u.body.refreshToken })).status).toBe(401);
-    expect((await r().post('/api/v1/auth/login').send({ email: 'bad@example.com', password: 'correct horse battery' })).status).toBe(403);
+    expect((await r().post('/api/v1/auth/login').send(signup('bad@example.com'))).status).toBe(403);
+  });
+});
+
+describe('admin-created accounts', () => {
+  it('admin creates a user with a card; the user signs in with phone; admin resets the password', async () => {
+    const cookie = await adminLogin();
+    const admin = (u: string) => r().post(u).set('Cookie', cookie).set('X-Admin-Request', '1');
+    const res = await admin('/admin/api/users').send({
+      name: 'Ravi Kumar', email: 'ravi@example.com', phone: '9123456780', password: 'Start-Pass-1',
+      card: { company: 'Plant Bill', jobTitle: 'Manager', businessWebsite: '', bio: '' },
+    });
+    expect(res.status).toBe(201);
+    // Duplicate email/phone refused, weak password refused.
+    expect((await admin('/admin/api/users').send({ name: 'X', email: 'ravi@example.com', phone: '9000000001', password: 'Start-Pass-1' })).status).toBe(409);
+    expect((await admin('/admin/api/users').send({ name: 'X', email: 'x2@example.com', phone: '9123456780', password: 'Start-Pass-1' })).status).toBe(409);
+    expect((await admin('/admin/api/users').send({ name: 'X', email: 'x3@example.com', phone: '9000000002', password: 'weak' })).status).toBe(400);
+
+    const login = await r().post('/api/v1/auth/login').send({ login: '+91 91234 56780', password: 'Start-Pass-1' });
+    expect(login.status).toBe(200);
+    const profile = await r().get('/api/v1/me/profile').set('Authorization', `Bearer ${login.body.accessToken}`);
+    expect(profile.body.profile).toMatchObject({ fullName: 'Ravi Kumar', company: 'Plant Bill', jobTitle: 'Manager', phone: '+919123456780' });
+    expect(profile.body.profile.bio).toBeUndefined();
+
+    const id = res.body.user.id;
+    expect((await r().patch(`/admin/api/users/${id}`).set('Cookie', cookie).set('X-Admin-Request', '1').send({ password: 'weak' })).status).toBe(400);
+    expect((await r().patch(`/admin/api/users/${id}`).set('Cookie', cookie).set('X-Admin-Request', '1').send({ password: 'New-Pass-22' })).status).toBe(200);
+    expect((await r().post('/api/v1/auth/login').send({ login: 'ravi@example.com', password: 'Start-Pass-1' })).status).toBe(401);
+    expect((await r().post('/api/v1/auth/login').send({ login: 'ravi@example.com', password: 'New-Pass-22' })).status).toBe(200);
+    // Old sessions were ended by the reset.
+    expect((await r().post('/api/v1/auth/refresh').send({ refreshToken: login.body.refreshToken })).status).toBe(401);
+    const list = await r().get('/admin/api/users?q=9123456780').set('Cookie', cookie);
+    expect(list.body.users[0]).toMatchObject({ email: 'ravi@example.com', created_by: 'admin', phone: '+919123456780' });
   });
 });
 
 describe('public card pages', () => {
   it('shows only the fields the user chose, escapes HTML, and offers a vCard', async () => {
-    const u = await r().post('/api/v1/auth/register').send({ email: 'pub@example.com', password: 'correct horse battery' });
+    const u = await r().post('/api/v1/auth/register').send(signup('pub@example.com'));
     const auth = `Bearer ${u.body.accessToken}`;
     const card = { cardId: randomUUID(), fullName: 'Zoë <script>alert(1)</script>', phone: '+91 98765 43210', email: 'pub@example.com', company: 'Acme' };
     await r().put('/api/v1/me/profile').set('Authorization', auth).send({ profile: card });

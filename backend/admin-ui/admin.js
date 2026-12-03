@@ -31,7 +31,11 @@ async function api(path, opts = {}) {
     renderLogin();
     throw new Error('signed out');
   }
-  if (!res.ok) throw new Error((body.error && body.error.message) || 'HTTP ' + res.status);
+  if (!res.ok) {
+    const e = body.error || {};
+    const issues = (e.issues || []).map((i) => (i.path ? i.path + ': ' : '') + i.message).join('; ');
+    throw new Error((e.message || 'HTTP ' + res.status) + (issues ? ' — ' + issues : ''));
+  }
   return body;
 }
 
@@ -145,6 +149,23 @@ function pager(page, pageSize, total, go) {
   );
 }
 
+const PASSWORD_RULES = [
+  ['At least 8 characters', (p) => p.length >= 8],
+  ['An uppercase letter (A–Z)', (p) => /[A-Z]/.test(p)],
+  ['A lowercase letter (a–z)', (p) => /[a-z]/.test(p)],
+  ['A number (0–9)', (p) => /[0-9]/.test(p)],
+  ['A symbol (e.g. @ # $ ! -)', (p) => /[^A-Za-z0-9]/.test(p)],
+];
+/** Password input with a live checklist of the rules. */
+function passwordField(placeholder) {
+  const input = h('input', { type: 'text', autocomplete: 'new-password', placeholder, spellcheck: 'false' });
+  const list = h('div', { class: 'rules' });
+  const paint = () => list.replaceChildren(...PASSWORD_RULES.map(([label, ok]) => h('div', { class: ok(input.value) ? 'rule ok' : 'rule' }, (ok(input.value) ? '✓ ' : '○ ') + label)));
+  input.addEventListener('input', paint);
+  paint();
+  return { input, list, valid: () => PASSWORD_RULES.every(([, ok]) => ok(input.value)) };
+}
+
 // ---------------------------------------------------------------- pages
 
 async function overview() {
@@ -185,14 +206,18 @@ async function users(params) {
   const go = (p, query = q) => (location.hash = `#/users?page=${p}&q=${encodeURIComponent(query)}`);
   shell('#/users',
     h('h1', {}, 'Users'),
-    h('form', { class: 'toolbar', onsubmit: (e) => { e.preventDefault(); go(1, search.value); } }, search, h('button', { type: 'submit' }, 'Search')),
+    h('form', { class: 'toolbar', onsubmit: (e) => { e.preventDefault(); go(1, search.value); } },
+      search, h('button', { type: 'submit' }, 'Search'),
+      h('span', { style: 'flex:1' }),
+      h('button', { type: 'button', class: 'primary', onclick: () => (location.hash = '#/users/new') }, '+ Create user')),
     table(
-      ['Name / email', 'Sign-in', 'Signed up', 'Last seen', 'Devices', { label: 'Saved contacts', num: true }, 'Free until'],
+      ['Name / contact', 'Sign-in', 'Signed up', 'Last seen', 'Devices', { label: 'Saved contacts', num: true }, 'Free until'],
       r.users.map((u) => ({
         u,
         cells: [
-          h('div', {}, h('div', {}, u.name || '—'), h('div', { class: 'muted' }, u.email), u.disabled_at ? h('span', { class: 'chip bad' }, 'disabled') : null),
-          u.google ? 'Google' : 'Email',
+          h('div', {}, h('div', {}, u.name || '—'), h('div', { class: 'muted' }, u.email), u.phone ? h('div', { class: 'muted' }, u.phone) : null,
+            u.disabled_at ? h('span', { class: 'chip bad' }, 'disabled') : null, u.created_by === 'admin' ? h('span', { class: 'chip' }, 'created by admin') : null),
+          u.google ? 'Google' : 'Email / phone',
           fmtDay(u.created_at),
           ago(u.last_seen_at),
           u.installs ? `${u.installs} · ${u.platforms || ''} ${u.app_version ? 'v' + u.app_version : ''}` : 'none',
@@ -204,6 +229,60 @@ async function users(params) {
     ),
     pager(r.page, r.pageSize, r.total, (p) => go(p)),
   );
+}
+
+function createUser() {
+  const f = (label, input, hint) => [h('div', {}, label), h('div', {}, input, hint ? h('div', { class: 'muted', style: 'margin-top:4px' }, hint) : null)];
+  const inp = (attrs) => h('input', Object.assign({ type: 'text', style: 'width:100%' }, attrs));
+  const name = inp({ required: true, maxlength: 100 });
+  const email = inp({ type: 'email', required: true });
+  const phone = inp({ type: 'tel', required: true, placeholder: '+91 98765 43210' });
+  const pw = passwordField('Starting password');
+  pw.input.style.width = '100%';
+  const card = {
+    jobTitle: inp({ maxlength: 100 }), company: inp({ maxlength: 100 }),
+    businessWebsite: inp({ type: 'url', placeholder: 'https://' }), personalWebsite: inp({ type: 'url', placeholder: 'https://' }),
+    linkedin: inp({ type: 'url', placeholder: 'https://www.linkedin.com/in/…' }), instagram: inp({ type: 'url', placeholder: 'https://instagram.com/…' }),
+    bio: h('textarea', { maxlength: 280 }),
+  };
+  const err = h('div', { class: 'err' });
+  const btn = h('button', { class: 'primary', type: 'submit' }, 'Create user');
+  shell('#/users',
+    h('p', {}, h('a', { href: '#/users' }, '‹ All users')),
+    h('h1', {}, 'Create user'),
+    h('p', { class: 'muted' }, 'The person can then sign in on the app with this email or phone number and the starting password. Their card is filled in from the details below; they can edit it in the app.'),
+    h('form', {
+      class: 'panel',
+      onsubmit: async (e) => {
+        e.preventDefault();
+        err.textContent = '';
+        if (!pw.valid()) { err.textContent = 'The password does not meet all the rules.'; return; }
+        btn.disabled = true;
+        try {
+          const body = { name: name.value, email: email.value, phone: phone.value, password: pw.input.value, card: {} };
+          for (const [k, el] of Object.entries(card)) body.card[k] = el.value;
+          const r = await api('/users', { method: 'POST', body });
+          location.hash = '#/users/' + r.user.id;
+        } catch (x) {
+          err.textContent = x.message;
+        } finally {
+          btn.disabled = false;
+        }
+      },
+    },
+      h('div', { class: 'kv' },
+        f('Full name *', name),
+        f('Email *', email, 'One account per email address.'),
+        f('Phone *', phone, 'One account per phone number. 10-digit numbers are treated as Indian (+91).'),
+        f('Starting password *', h('div', {}, pw.input, pw.list), 'Share it with the person privately; they can sign in with it right away.'),
+        f('Job title', card.jobTitle), f('Company', card.company),
+        f('Business website', card.businessWebsite), f('Personal website', card.personalWebsite),
+        f('LinkedIn', card.linkedin), f('Instagram', card.instagram), f('Short bio', card.bio),
+      ),
+      h('div', { class: 'row-actions' }, btn, err),
+    ),
+  );
+  name.focus();
 }
 
 async function userDetail(id) {
@@ -222,6 +301,25 @@ async function userDetail(id) {
     }
   };
   const card = r.card;
+  const npw = passwordField('New password');
+  const pwMsg = h('span', { class: 'muted' });
+  const resetPw = h('div', { class: 'row-actions', style: 'align-items:flex-start' },
+    h('div', {}, npw.input, npw.list),
+    h('button', {
+      onclick: async () => {
+        if (!npw.valid()) { pwMsg.textContent = 'The password does not meet all the rules.'; return; }
+        if (!confirm('Reset this user\'s password? They will be signed out on all phones.')) return;
+        try {
+          await api('/users/' + id, { method: 'PATCH', body: { password: npw.input.value } });
+          pwMsg.textContent = 'Password changed. Share the new password with them privately.';
+          npw.input.value = '';
+        } catch (x) {
+          pwMsg.textContent = x.message;
+        }
+      },
+    }, 'Reset password'),
+    pwMsg,
+  );
   shell('#/users',
     h('p', {}, h('a', { href: '#/users' }, '‹ All users')),
     h('h1', {}, u.name || u.email),
@@ -231,7 +329,9 @@ async function userDetail(id) {
         h('div', { class: 'panel' },
           h('div', { class: 'kv' },
             h('div', {}, 'Email'), h('div', {}, u.email),
-            h('div', {}, 'Sign-in'), h('div', {}, u.google ? 'Google' : 'Email + password'),
+            h('div', {}, 'Phone'), h('div', {}, u.phone || '—'),
+            h('div', {}, 'Sign-in'), h('div', {}, u.google ? 'Google' : 'Email or phone + password'),
+            h('div', {}, 'Created by'), h('div', {}, u.created_by === 'admin' ? 'Admin (manual)' : 'Self sign-up'),
             h('div', {}, 'Signed up'), h('div', {}, fmtDate(u.created_at)),
             h('div', {}, 'Last seen'), h('div', {}, fmtDate(u.last_seen_at)),
             h('div', {}, 'Status'), h('div', {}, u.disabled_at ? h('span', { class: 'chip bad' }, 'disabled ' + fmtDay(u.disabled_at)) : h('span', { class: 'chip ok' }, 'active')),
@@ -250,6 +350,7 @@ async function userDetail(id) {
               : h('button', { class: 'danger', onclick: () => confirm('Disable this account? They will be signed out and cannot sign in.') && save({ disabled: true }, 'Disabled.') }, 'Disable account'),
             msg,
           ),
+          resetPw,
         ),
       ),
       h('div', {},
@@ -411,7 +512,8 @@ async function route() {
   const parts = path.split('/').filter(Boolean);
   try {
     if (!me) me = (await api('/me')).admin;
-    if (parts[0] === 'users' && parts[1]) await userDetail(parts[1]);
+    if (parts[0] === 'users' && parts[1] === 'new') createUser();
+    else if (parts[0] === 'users' && parts[1]) await userDetail(parts[1]);
     else if (parts[0] === 'users') await users(params);
     else if (parts[0] === 'installs') await installs(params);
     else if (parts[0] === 'errors' && parts[1]) await errorDetail(parts[1]);

@@ -11,7 +11,7 @@ const ENTITLEMENT_KEY = 'bcx.entitlement.v1';
 
 interface AppState {
   ready: boolean;
-  user: { id: string; email: string; name?: string | null } | null;
+  user: { id: string; email: string; name?: string | null; phone?: string | null } | null;
   /** Last known access status from the server (cached so it also works offline). */
   entitlement?: Entitlement;
   profile?: Profile;

@@ -34,6 +34,12 @@ export default function ProfileScreen() {
   const [form, setForm] = useState<Form>(() => {
     const f = {} as Form;
     for (const k of ['fullName', ...SHAREABLE_FIELDS] as const) f[k] = (p?.[k] as string) ?? '';
+    // First time: start from what they entered when signing up.
+    if (!p && app.user) {
+      f.fullName ||= app.user.name ?? '';
+      f.email ||= app.user.email ?? '';
+      f.phone ||= app.user.phone ?? '';
+    }
     return f;
   });
   const [errors, setErrors] = useState<Partial<Record<keyof Form, string>>>({});

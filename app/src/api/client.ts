@@ -8,7 +8,7 @@ const TOKEN_KEY = 'bcx.auth.v1';
 export interface AuthTokens {
   accessToken: string;
   refreshToken: string;
-  user: { id: string; email: string; name?: string | null };
+  user: { id: string; email: string; name?: string | null; phone?: string | null };
 }
 
 export interface Entitlement {
@@ -114,16 +114,17 @@ export const api = {
   get user() {
     return tokens?.user ?? null;
   },
-  async register(email: string, password: string) {
+  async register(input: { name: string; email: string; phone: string; password: string }) {
     const t = await parse<AuthTokens>(
-      await rawFetch('/api/v1/auth/register', { method: 'POST', body: JSON.stringify({ email, password }) }),
+      await rawFetch('/api/v1/auth/register', { method: 'POST', body: JSON.stringify(input) }),
     );
     await setSession(t);
     return t.user;
   },
-  async login(email: string, password: string) {
+  /** login = email address or phone number */
+  async login(login: string, password: string) {
     const t = await parse<AuthTokens>(
-      await rawFetch('/api/v1/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) }),
+      await rawFetch('/api/v1/auth/login', { method: 'POST', body: JSON.stringify({ login, password }) }),
     );
     await setSession(t);
     return t.user;

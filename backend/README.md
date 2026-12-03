@@ -7,7 +7,7 @@ The BLE card exchange itself happens **directly between phones** and works offli
 
 | Endpoint | Purpose |
 |---|---|
-| `POST /api/v1/auth/register` · `login` · `refresh` · `logout` | Email + password accounts. Argon2id hashes, 15-min JWT access tokens, rotating refresh tokens (stored hashed; reuse revokes all sessions). |
+| `POST /api/v1/auth/register` · `login` · `refresh` · `logout` | Sign-up with name, email, phone and password (one account per email and per phone; password: 8+ chars with upper, lower, number, symbol). Sign-in with email **or** phone. Argon2id hashes, 15-min JWT access tokens, rotating refresh tokens (stored hashed; reuse revokes all sessions). |
 | `GET/PUT /api/v1/me/profile` | The user's own card (validated server-side; `cardId` is immutable and unique). |
 | `GET/PUT /api/v1/me/sharing` | Default sharing preferences. |
 | `GET /api/v1/contacts` · `PUT/DELETE /api/v1/contacts/:cardId` | Optional backup/sync of received cards — only used when the user turns on **Back up received cards**. Idempotent upsert per `(owner, cardId)`; no duplicates. |
@@ -25,7 +25,7 @@ Rate limits: 10/min/IP on auth routes, 300/min/IP overall. JSON bodies are cappe
 ## Admin panel — https://cards.dofida.in/admin
 
 A website only (not part of the mobile app). Pages: **Overview** (users, installs, open bugs, sign-ups per day),
-**Users** (who signed up, Google or email, devices, free-period end; set a custom free date or disable an account),
+**Users** (who signed up, email/phone, devices, free-period end; **create a user by hand** with their card, reset a password, set a custom free date or disable an account),
 **Installs** (every phone that opened the app, signed in or not), **Bugs** (app crashes, failed exchanges and server
 errors grouped by cause, with device/version/user, notes and resolve/ignore; resolved bugs reopen if they recur) and
 **Free period & billing**.

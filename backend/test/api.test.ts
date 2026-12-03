@@ -21,8 +21,13 @@ const agent = () => {
 const aliceCard = { cardId: '11111111-1111-4111-8111-111111111111', fullName: 'Alice Example', email: 'alice@example.com' };
 const bobCard = { cardId: '22222222-2222-4222-8222-222222222222', fullName: 'Bob Example', phone: '+1 555 0100' };
 
+const PW = 'Correct-Horse-9';
+let phoneN = 0;
+/** Valid sign-up body with a unique phone number. */
+export const signup = (email: string) => ({ name: 'Test User', email, phone: `+9198${String(++phoneN).padStart(8, '0')}`, password: PW });
+
 async function register(email: string) {
-  const res = await agent().post('/api/v1/auth/register').send({ email, password: 'correct horse battery' });
+  const res = await agent().post('/api/v1/auth/register').send(signup(email));
   expect(res.status).toBe(201);
   return res.body as { accessToken: string; refreshToken: string; user: { id: string } };
 }
@@ -37,18 +42,44 @@ afterAll(async () => {
 describe('auth', () => {
   it('registers, rejects duplicate emails case-insensitively, and logs in', async () => {
     await register('Dup@Example.com');
-    const dup = await agent().post('/api/v1/auth/register').send({ email: 'dup@example.com', password: 'correct horse battery' });
+    const dup = await agent().post('/api/v1/auth/register').send(signup('dup@example.com'));
     expect(dup.status).toBe(409);
     const bad = await agent().post('/api/v1/auth/login').send({ email: 'dup@example.com', password: 'wrong password!' });
     expect(bad.status).toBe(401);
-    const ok = await agent().post('/api/v1/auth/login').send({ email: 'DUP@example.com', password: 'correct horse battery' });
+    const ok = await agent().post('/api/v1/auth/login').send({ email: 'DUP@example.com', password: PW });
     expect(ok.status).toBe(200);
     expect(ok.body.accessToken).toBeTruthy();
   });
 
   it('rejects weak passwords and invalid input', async () => {
-    expect((await agent().post('/api/v1/auth/register').send({ email: 'x@example.com', password: 'short' })).status).toBe(400);
-    expect((await agent().post('/api/v1/auth/register').send({ email: 'nope', password: 'long enough pw' })).status).toBe(400);
+    expect((await agent().post('/api/v1/auth/register').send({ ...signup('x@example.com'), password: 'short' })).status).toBe(400);
+    for (const weak of ['alllowercase1!', 'ALLUPPERCASE1!', 'NoNumbers!!', 'NoSymbols123']) {
+      const res = await agent().post('/api/v1/auth/register').send({ ...signup('weak@example.com'), password: weak });
+      expect(res.status).toBe(400);
+      expect(res.body.error.code).toBe('WEAK_PASSWORD');
+    }
+    expect((await agent().post('/api/v1/auth/register').send(signup('nope'))).status).toBe(400);
+    expect((await agent().post('/api/v1/auth/register').send({ ...signup('ph@example.com'), phone: '12' })).status).toBe(400);
+    expect((await agent().post('/api/v1/auth/register').send({ email: 'noname@example.com', password: PW })).status).toBe(400);
+  });
+
+  it('allows only one account per email and per phone number, and signs in with either', async () => {
+    const first = await agent().post('/api/v1/auth/register').send({ name: 'Asha', email: 'asha@example.com', phone: '98765 43210', password: PW });
+    expect(first.status).toBe(201);
+    expect(first.body.user.phone).toBe('+919876543210');
+    // Same phone written differently -> refused.
+    const p2 = await agent().post('/api/v1/auth/register').send({ name: 'X', email: 'other@example.com', phone: '+91-98765-43210', password: PW });
+    expect(p2.status).toBe(409);
+    expect(p2.body.error.code).toBe('PHONE_TAKEN');
+    // Same email in other case -> refused.
+    const e2 = await agent().post('/api/v1/auth/register').send({ name: 'X', email: 'ASHA@example.com', phone: '+14155550100', password: PW });
+    expect(e2.status).toBe(409);
+    expect(e2.body.error.code).toBe('EMAIL_TAKEN');
+    for (const login of ['asha@example.com', '9876543210', '+91 98765 43210', '09876543210']) {
+      const res = await agent().post('/api/v1/auth/login').send({ login, password: PW });
+      expect(res.status, login).toBe(200);
+    }
+    expect((await agent().post('/api/v1/auth/login').send({ login: '9876543210', password: 'Wrong-Pass-1' })).status).toBe(401);
   });
 
   it('requires a valid bearer token', async () => {

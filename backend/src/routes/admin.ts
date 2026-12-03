@@ -1,7 +1,10 @@
 import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
-import { getDummyHash, verifyPassword } from '../auth.js';
+import { randomUUID } from 'node:crypto';
+import { getDummyHash, hashPassword, verifyPassword } from '../auth.js';
+import { assertStrongPassword, createUser, emailSchema, nameSchema, phoneSchema } from '../accounts.js';
+import { cardSchema } from '../card.js';
 import { AdminRequest, adminCsrf, createAdminSession, destroyAdminSession, requireAdmin } from '../adminAuth.js';
 import { all, get, nowIso, run } from '../db.js';
 import { entitlementFor, freeUntil } from '../entitlement.js';
@@ -85,9 +88,9 @@ const PAGE = 50;
 adminApi.get('/users', (req, res) => {
   const { q, page } = pageQuery.parse(req.query);
   const like = q ? `%${q.replace(/[%_\\]/g, (c) => '\\' + c)}%` : '%';
-  const where = `WHERE (u.email LIKE ? ESCAPE '\\' OR coalesce(u.name, '') LIKE ? ESCAPE '\\')`;
+  const where = `WHERE (u.email LIKE ? ESCAPE '\\' OR coalesce(u.name, '') LIKE ? ESCAPE '\\' OR coalesce(u.phone, '') LIKE ? ESCAPE '\\')`;
   const rows = all(
-    `SELECT u.id, u.email, u.name, u.auth_provider, u.google_sub IS NOT NULL AS google, u.created_at, u.last_seen_at,
+    `SELECT u.id, u.email, u.name, u.phone, u.created_by, u.auth_provider, u.google_sub IS NOT NULL AS google, u.created_at, u.last_seen_at,
             u.access_until, u.disabled_at,
             (SELECT count(*) FROM installs i WHERE i.user_id = u.id) AS installs,
             (SELECT group_concat(DISTINCT i.platform) FROM installs i WHERE i.user_id = u.id) AS platforms,
@@ -96,9 +99,9 @@ adminApi.get('/users', (req, res) => {
             p.card IS NOT NULL AS has_card
        FROM users u LEFT JOIN profiles p ON p.user_id = u.id
        ${where} ORDER BY u.created_at DESC LIMIT ? OFFSET ?`,
-    like, like, PAGE, (page - 1) * PAGE,
+    like, like, like, PAGE, (page - 1) * PAGE,
   );
-  const total = count(`SELECT count(*) n FROM users u ${where}`, like, like);
+  const total = count(`SELECT count(*) n FROM users u ${where}`, like, like, like);
   const s = getSettings();
   res.json({
     total,
@@ -111,7 +114,7 @@ adminApi.get('/users', (req, res) => {
 adminApi.get('/users/:id', (req, res) => {
   const id = z.string().uuid().parse(req.params.id);
   const u = get<any>(
-    'SELECT id, email, name, picture, auth_provider, google_sub IS NOT NULL AS google, created_at, last_seen_at, access_until, disabled_at FROM users WHERE id = ?',
+    'SELECT id, email, name, phone, created_by, picture, auth_provider, google_sub IS NOT NULL AS google, created_at, last_seen_at, access_until, disabled_at FROM users WHERE id = ?',
     id,
   );
   if (!u) throw new HttpError(404, 'NOT_FOUND', 'User not found');
@@ -138,15 +141,46 @@ adminApi.get('/users/:id', (req, res) => {
   });
 });
 
-adminApi.patch('/users/:id', (req, res) => {
+/**
+ * Create an account by hand (e.g. for a customer who asked you to set them up). The person can
+ * then sign in on the app with this email or phone and the starting password, and their card is
+ * already filled in.
+ */
+// Raw strings first (blank = not filled in); the full card is validated after blanks are dropped.
+const optionalCardFields = z
+  .object(Object.fromEntries(
+    ['jobTitle', 'company', 'businessWebsite', 'personalWebsite', 'linkedin', 'instagram', 'bio'].map((k) => [k, z.string().max(400).optional()]),
+  ))
+  .strict();
+
+adminApi.post('/users', async (req, res) => {
+  const b = z
+    .object({ name: nameSchema, email: emailSchema, phone: phoneSchema, password: z.string().min(1).max(200), card: optionalCardFields.optional() })
+    .parse(req.body);
+  // Drop empty strings from the optional card fields.
+  const extra = Object.fromEntries(Object.entries(b.card ?? {}).filter(([, v]) => typeof v === 'string' && v.trim() !== ''));
+  const card = cardSchema.parse({ cardId: randomUUID(), fullName: b.name, email: b.email, phone: b.phone, ...extra });
+  const user = await createUser({ name: b.name, email: b.email, phone: b.phone, password: b.password, createdBy: 'admin' });
+  run('INSERT INTO profiles (user_id, card_id, card, updated_at) VALUES (?, ?, ?, ?)', user.id, card.cardId, JSON.stringify(card), nowIso());
+  res.status(201).json({ user });
+});
+
+adminApi.patch('/users/:id', async (req, res) => {
   const id = z.string().uuid().parse(req.params.id);
   const b = z
     .object({
       accessUntil: z.string().datetime().nullable().optional(), // null = back to the default free period
       disabled: z.boolean().optional(),
+      password: z.string().min(1).max(200).optional(), // reset the user's password
     })
     .parse(req.body);
   if (!get('SELECT 1 FROM users WHERE id = ?', id)) throw new HttpError(404, 'NOT_FOUND', 'User not found');
+  if (b.password !== undefined) {
+    assertStrongPassword(b.password);
+    run('UPDATE users SET password_hash = ? WHERE id = ?', await hashPassword(b.password), id);
+    // The old password's sessions end; the person signs in again with the new one.
+    run('UPDATE refresh_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL', nowIso(), id);
+  }
   if (b.accessUntil !== undefined) run('UPDATE users SET access_until = ? WHERE id = ?', b.accessUntil && new Date(b.accessUntil).toISOString(), id);
   if (b.disabled !== undefined) {
     run('UPDATE users SET disabled_at = ? WHERE id = ?', b.disabled ? nowIso() : null, id);

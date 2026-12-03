@@ -27,7 +27,7 @@ function signAccess(userId: string) {
 
 const sha256 = (s: string) => createHash('sha256').update(s).digest();
 
-export function issueTokens(user: { id: string; email: string; name?: string | null }) {
+export function issueTokens(user: { id: string; email: string; name?: string | null; phone?: string | null }) {
   const refreshToken = randomBytes(32).toString('base64url');
   const expires = new Date(Date.now() + config.refreshTokenTtlDays * 86_400_000).toISOString();
   run(
@@ -35,15 +35,15 @@ export function issueTokens(user: { id: string; email: string; name?: string | n
     randomUUID(), user.id, sha256(refreshToken), expires, nowIso(),
   );
   run('UPDATE users SET last_seen_at = ? WHERE id = ?', nowIso(), user.id);
-  return { accessToken: signAccess(user.id), refreshToken, user: { id: user.id, email: user.email, name: user.name ?? null } };
+  return { accessToken: signAccess(user.id), refreshToken, user: { id: user.id, email: user.email, name: user.name ?? null, phone: user.phone ?? null } };
 }
 
 /** Rotates a refresh token. Presenting an already-used token revokes every session of that user. */
 export function rotateRefreshToken(refreshToken: string) {
   // Decide inside one write transaction; throw only after it has committed.
   const outcome = tx(() => {
-    const row = get<{ id: string; user_id: string; expires_at: string; revoked_at: string | null; email: string; name: string | null }>(
-      `SELECT rt.id, rt.user_id, rt.expires_at, rt.revoked_at, u.email, u.name
+    const row = get<{ id: string; user_id: string; expires_at: string; revoked_at: string | null; email: string; name: string | null; phone: string | null }>(
+      `SELECT rt.id, rt.user_id, rt.expires_at, rt.revoked_at, u.email, u.name, u.phone
          FROM refresh_tokens rt JOIN users u ON u.id = rt.user_id
         WHERE rt.token_hash = ?`,
       sha256(refreshToken),
@@ -58,7 +58,7 @@ export function rotateRefreshToken(refreshToken: string) {
     if (get('SELECT 1 FROM users WHERE id = ? AND disabled_at IS NOT NULL', row.user_id)) {
       return { error: new HttpError(403, 'ACCOUNT_DISABLED', 'This account has been disabled') };
     }
-    return { tokens: issueTokens({ id: row.user_id, email: row.email, name: row.name }) };
+    return { tokens: issueTokens({ id: row.user_id, email: row.email, name: row.name, phone: row.phone }) };
   });
   if (outcome.error) throw outcome.error;
   return outcome.tokens!;
