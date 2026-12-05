@@ -1,5 +1,10 @@
 import { Router } from 'express';
 import { config } from '../config.js';
+import { CARD_FACE_CSS, cardFaceHtml } from '../cardFace.js';
+
+// Fixed ids for the home page's sample cards: they hash to the ivory and navy finishes.
+const SAMPLE_IVORY = '00000000-0000-4000-8000-000000000000';
+const SAMPLE_NAVY = '00000000-0000-4000-8000-000000000002';
 
 /** The public website: home page and privacy policy (required for the Play Store listing). */
 export const siteRouter = Router();
@@ -22,14 +27,12 @@ const CSS = `
   .btn { display:inline-block; padding:14px 22px; border-radius:12px; background:var(--accent); color:#fff; font-weight:600; text-decoration:none; }
   .btn.soon { background:var(--panel); color:var(--muted); border:1px solid var(--line); }
   .note { color:var(--muted); font-size:14px; margin-top:12px; }
-  .phones { position:relative; height:360px; }
-  .card { position:absolute; width:260px; padding:22px; border-radius:18px; background:var(--panel); border:1px solid var(--line); box-shadow:0 18px 40px rgba(0,0,0,.08); }
-  .card b { display:block; font-size:18px; } .card span { color:var(--muted); font-size:14px; }
-  .card .row { height:8px; border-radius:4px; background:var(--line); margin-top:12px; }
-  .card .row.s { width:60%; }
-  .c1 { top:20px; left:0; transform:rotate(-6deg); }
-  .c2 { top:130px; left:110px; transform:rotate(4deg); border-color:var(--accent); }
-  .av { width:44px; height:44px; border-radius:50%; background:var(--accent-soft); margin-bottom:12px; }
+  .phones { position:relative; height:380px; }
+  ${CARD_FACE_CSS}
+  .phones .bcard { position:absolute; width:340px; }
+  .phones .bcard .name { font-size:24px; }
+  .c1 { top:10px; left:0; transform:rotate(-5deg); }
+  .c2 { top:160px; left:90px; transform:rotate(3deg); }
   section { padding:56px 0; border-top:1px solid var(--line); }
   h2 { font-size:28px; margin:0 0 28px; letter-spacing:-.01em; }
   .steps { display:grid; grid-template-columns:repeat(3,1fr); gap:18px; }
@@ -41,7 +44,7 @@ const CSS = `
   footer { padding:28px 0 40px; color:var(--muted); font-size:14px; display:flex; gap:18px; flex-wrap:wrap; border-top:1px solid var(--line); }
   footer a { color:inherit; }
   .doc { max-width:760px; padding:20px 0 60px; } .doc h1 { font-size:34px; } .doc h2 { font-size:21px; margin:32px 0 8px; } .doc p, .doc li { color:var(--ink); }
-  @media (max-width:820px) { .hero { grid-template-columns:1fr; padding-top:20px; } .phones { height:300px; } .card { width:min(220px, 62vw); } .c2 { left:auto; right:4px; } .steps, .feats { grid-template-columns:1fr; } }
+  @media (max-width:820px) { .hero { grid-template-columns:1fr; padding-top:20px; } .phones { height:min(330px, 88vw); } .phones .bcard { width:min(300px, 78vw); } .phones .bcard .name { font-size:20px; } .c2 { left:auto; right:0; top:min(150px, 40vw); } .steps, .feats { grid-template-columns:1fr; } }
 `;
 
 function layout(title: string, body: string) {
@@ -74,8 +77,14 @@ siteRouter.get('/', (_req, res) => {
     <p class="note">Android first. iPhone version coming later.</p>
   </div>
   <div class="phones" aria-hidden="true">
-    <div class="card c1"><div class="av"></div><b>Your card</b><span>Name · Company</span><div class="row"></div><div class="row s"></div></div>
-    <div class="card c2"><div class="av"></div><b>Their card</b><span>Name · Company</span><div class="row"></div><div class="row s"></div></div>
+    ${cardFaceHtml(
+      { cardId: SAMPLE_IVORY, fullName: 'Aarav Mehta', jobTitle: 'Managing Director', company: 'Mehta Capital', phone: '+91 98450 00000', email: 'aarav@example.com' },
+      { className: 'c1' },
+    )}
+    ${cardFaceHtml(
+      { cardId: SAMPLE_NAVY, fullName: 'Priya Raman', jobTitle: 'Chief Executive Officer', company: 'Raman Industries', phone: '+91 99000 00000', businessWebsite: 'https://example.com' },
+      { className: 'c2' },
+    )}
   </div>
 </div>
 <section>

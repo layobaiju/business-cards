@@ -3,6 +3,7 @@ import { config } from '../config.js';
 import { get } from '../db.js';
 import { Card, SHAREABLE_FIELDS } from '../card.js';
 import { HttpError } from '../errors.js';
+import { CARD_FACE_CSS, cardFaceHtml, esc } from '../cardFace.js';
 
 /** Public card pages for people who don't have the app: https://<host>/c/<slug> */
 export const publicRouter = Router();
@@ -24,8 +25,6 @@ function loadPublicCard(slug: string): Card {
   return out as Card;
 }
 
-const esc = (s: string) =>
-  s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
 // vCard 3.0 text escaping
 const vesc = (s: string) => s.replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/[,;]/g, (c) => '\\' + c);
@@ -57,36 +56,31 @@ function page(c: Card, slug: string) {
     c.linkedin && link('LinkedIn', c.linkedin),
     c.instagram && link('Instagram', c.instagram),
   ].filter(Boolean).join('');
-  const initials = c.fullName.split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase();
-  const title = [c.jobTitle, c.company].filter(Boolean).join(' · ');
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title>${esc(c.fullName)} — Business card</title>
 <style>
-  :root { color-scheme: light dark; --bg:#f4f4f6; --card:#fff; --ink:#15151a; --muted:#6b6b76; --line:#e6e6ea; --accent:#3b5bdb; }
-  @media (prefers-color-scheme: dark) { :root { --bg:#0f0f12; --card:#1a1a20; --ink:#f2f2f5; --muted:#a0a0ab; --line:#2a2a33; --accent:#7c94ff; } }
+  :root { color-scheme: light dark; --bg:#f3f1ec; --panel:#fff; --ink:#1c1b19; --muted:#6b655b; --line:#e4dfd4; --accent:#1c1b19; --on-accent:#fbf8f1; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#111214; --panel:#1a1b1e; --ink:#f1eee7; --muted:#a29d93; --line:#2b2c30; --accent:#c9a96e; --on-accent:#14130f; } }
   * { box-sizing: border-box; }
-  body { margin:0; font:16px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--ink); }
-  main { max-width:440px; margin:0 auto; padding:32px 16px 48px; }
-  .card { background:var(--card); border:1px solid var(--line); border-radius:20px; padding:28px 22px; text-align:center; }
-  .avatar { width:96px; height:96px; border-radius:50%; object-fit:cover; display:block; margin:0 auto 14px; background:var(--accent); color:#fff; font-size:34px; font-weight:600; line-height:96px; }
-  h1 { font-size:24px; margin:0; text-wrap:balance; }
-  .sub { color:var(--muted); margin-top:4px; }
-  .bio { margin:16px 0 0; text-wrap:pretty; }
-  .rows { margin-top:20px; text-align:left; border-top:1px solid var(--line); }
-  .row { display:flex; justify-content:space-between; gap:12px; padding:13px 2px; border-bottom:1px solid var(--line); color:inherit; text-decoration:none; }
-  .row span { color:var(--muted); } .row b { font-weight:500; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .btn { display:block; margin-top:22px; padding:14px; border-radius:12px; background:var(--accent); color:#fff; font-weight:600; text-decoration:none; }
-  .btn.ghost { background:transparent; color:var(--accent); border:1px solid var(--line); margin-top:10px; }
+  body { margin:0; font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--ink); }
+  main { max-width:460px; margin:0 auto; padding:36px 16px 48px; }
+  ${CARD_FACE_CSS}
+  .details { background:var(--panel); border:1px solid var(--line); border-radius:14px; margin-top:22px; padding:6px 18px 18px; }
+  .bio { margin:14px 0 4px; color:var(--muted); text-wrap:pretty; }
+  .rows { margin-top:4px; }
+  .row { display:flex; justify-content:space-between; gap:12px; padding:13px 0; border-bottom:1px solid var(--line); color:inherit; text-decoration:none; }
+  .row span { color:var(--muted); font-size:13px; letter-spacing:.06em; text-transform:uppercase; padding-top:2px; }
+  .row b { font-weight:500; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .btn { display:block; text-align:center; margin-top:18px; padding:14px; border-radius:10px; background:var(--accent); color:var(--on-accent); font-weight:600; text-decoration:none; letter-spacing:.02em; }
+  .btn.ghost { background:transparent; color:var(--ink); border:1px solid var(--line); margin-top:10px; }
   footer { text-align:center; color:var(--muted); font-size:13px; margin-top:18px; }
 </style></head>
 <body><main>
-  <div class="card">
-    ${c.photo ? `<img class="avatar" src="${esc(c.photo)}" alt="">` : `<div class="avatar" aria-hidden="true">${esc(initials)}</div>`}
-    <h1>${esc(c.fullName)}</h1>
-    ${title ? `<div class="sub">${esc(title)}</div>` : ''}
+  ${cardFaceHtml(c)}
+  <div class="details">
     ${c.bio ? `<p class="bio">${esc(c.bio)}</p>` : ''}
     ${rows ? `<div class="rows">${rows}</div>` : ''}
     <a class="btn" href="/c/${esc(slug)}.vcf">Save contact</a>

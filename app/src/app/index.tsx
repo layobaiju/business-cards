@@ -4,7 +4,7 @@ import { Redirect, router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useApp } from '../state/appStore';
 import { Avatar, Button, styles } from '../components/ui';
-import { CardStack, CardTile } from '../components/CardViews';
+import { CardStack, CardTile, MyCardBanner } from '../components/CardViews';
 import { colors, radius, space } from '../theme/theme';
 
 /** Opened once per app launch, so returning to Home later doesn't reopen it. */
@@ -31,6 +31,7 @@ export default function Home() {
 
   const toggleView = () => useApp.getState().saveSettings({ viewMode: settings.viewMode === 'list' ? 'compact' : 'list' });
   const open = (cardId: string) => router.push({ pathname: '/contact/[cardId]', params: { cardId } });
+  const myCard = <MyCardBanner card={profile} onPress={() => router.push('/profile')} />;
 
   return (
     <SafeAreaView style={styles.screen} edges={['top']}>
@@ -60,23 +61,28 @@ export default function Home() {
       </View>
 
       {contacts.length === 0 ? (
-        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: space(8) }}>
-          <Text style={[styles.h2, { textAlign: 'center' }]}>No cards yet</Text>
-          <Text style={[styles.muted, { textAlign: 'center', marginTop: space(2) }]}>
-            Tap Connect and hold your phone close to someone else's to exchange cards.
-          </Text>
+        <View style={{ flex: 1, paddingHorizontal: space(5) }}>
+          {myCard}
+          <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: space(8), paddingBottom: 120 }}>
+            <Text style={[styles.h2, { textAlign: 'center' }]}>No cards yet</Text>
+            <Text style={[styles.muted, { textAlign: 'center', marginTop: space(2) }]}>
+              Tap Connect and hold your phone close to someone else's to exchange cards.
+            </Text>
+          </View>
         </View>
       ) : settings.viewMode === 'list' ? (
         <FlatList
           data={contacts}
           keyExtractor={(c) => c.card.cardId}
           numColumns={2}
+          ListHeaderComponent={myCard}
           columnWrapperStyle={{ gap: space(3) }}
           contentContainerStyle={{ paddingHorizontal: space(5), gap: space(3), paddingBottom: 120 }}
           renderItem={({ item }) => <CardTile contact={item} onPress={() => open(item.card.cardId)} />}
         />
       ) : (
         <ScrollView contentContainerStyle={{ paddingHorizontal: space(5), paddingBottom: 120 }}>
+          {myCard}
           <CardStack contacts={contacts} onPress={(c) => open(c.card.cardId)} />
         </ScrollView>
       )}
